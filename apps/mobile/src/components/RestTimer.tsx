@@ -69,7 +69,7 @@ export default function RestTimer({
   }, [remaining, visible, duration, animOffset]);
 
   // ── Pulse animation on ring opacity — fires when remaining <= 5 ──────────
-  // useNativeDriver: true — opacity is supported by native driver
+  // useNativeDriver: false — same Animated node as strokeDashoffset (JS-driven); mixing drivers throws (ZIKO-MOBILE-N)
   useEffect(() => {
     if (remaining <= 5 && remaining > 0 && visible) {
       // Play countdown beep sound
@@ -81,12 +81,12 @@ export default function RestTimer({
           Animated.timing(pulseOpacity, {
             toValue: 0.55,
             duration: 400,
-            useNativeDriver: true,
+            useNativeDriver: false,
           }),
           Animated.timing(pulseOpacity, {
             toValue: 1.0,
             duration: 400,
-            useNativeDriver: true,
+            useNativeDriver: false,
           }),
         ])
       );
