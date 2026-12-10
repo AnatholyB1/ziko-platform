@@ -5,7 +5,7 @@ import {
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import { router, useLocalSearchParams } from 'expo-router';
-import { useThemeStore, showAlert } from '@ziko/plugin-sdk';
+import { useThemeStore, showAlert, formatDateFr } from '@ziko/plugin-sdk';
 import { useCardioStore, ACTIVITY_LABELS, formatPace } from '../store';
 import type { CardioSession, RoutePoint } from '../store';
 
@@ -214,7 +214,7 @@ export default function CardioDetail({ supabase }: { supabase: any }) {
     setSaving(true);
     try {
       const { error } = await supabase
-        .from('cardio_sessions')
+        .from('ziko_cardio_sessions')
         .update({ notes: notes.trim() })
         .eq('id', session.id);
       if (error) throw error;
@@ -238,7 +238,7 @@ export default function CardioDetail({ supabase }: { supabase: any }) {
           style: 'destructive',
           onPress: async () => {
             try {
-              await supabase.from('cardio_sessions').delete().eq('id', session.id);
+              await supabase.from('ziko_cardio_sessions').delete().eq('id', session.id);
               setSessions(sessions.filter((s) => s.id !== session.id));
               router.back();
             } catch (err: any) {
@@ -264,7 +264,7 @@ export default function CardioDetail({ supabase }: { supabase: any }) {
               <Ionicons name="arrow-back" size={24} color={activity.color} />
             </TouchableOpacity>
             <Text style={{ color: activity.color, fontWeight: '700', fontSize: 14, flex: 1 }}>
-              {date.toLocaleDateString('fr-FR', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' })}
+              {formatDateFr(date, { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' })}
             </Text>
             <TouchableOpacity onPress={handleDelete}>
               <Ionicons name="trash-outline" size={20} color="#F44336" />

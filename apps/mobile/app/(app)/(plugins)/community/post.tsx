@@ -6,7 +6,7 @@ import {
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { router, useLocalSearchParams } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
-import { useThemeStore, showAlert } from '@ziko/plugin-sdk';
+import { useThemeStore, showAlert, formatDateFr } from '@ziko/plugin-sdk';
 import { supabase } from '../../../../src/lib/supabase';
 
 // ── Types ──────────────────────────────────────────────────────
@@ -14,7 +14,6 @@ import { supabase } from '../../../../src/lib/supabase';
 interface Post {
   id: string;
   content: string;
-  image_url: string | null;
   likes_count: number;
   comments_count: number;
   created_at: string;
@@ -41,7 +40,7 @@ function relativeTime(dateStr: string): string {
 }
 
 function formatDate(dateStr: string): string {
-  return new Date(dateStr).toLocaleDateString('fr-FR', {
+  return formatDateFr(new Date(dateStr), {
     day: 'numeric', month: 'long', year: 'numeric',
   });
 }
@@ -70,25 +69,40 @@ export default function PostDetailRoute() {
       setUserId(user?.id ?? null);
 
       // Load post with author info
+      // (pas de FK posts.user_id -> user_profiles : profils charges en 2e requete)
       const { data: postRow } = await supabase
-        .from('community_posts')
-        .select('id, content, image_url, likes_count, comments_count, created_at, user_id, user_profiles!inner(name, avatar_url)')
+        .from('ziko_community_posts')
+        .select('id, content, likes_count, comments_count, created_at, user_id')
         .eq('id', postId)
         .single();
 
       // Load comments with author info
       const { data: commentRows } = await supabase
-        .from('post_comments')
-        .select('id, content, created_at, user_id, user_profiles!inner(name)')
+        .from('ziko_post_comments')
+        .select('id, content, created_at, user_id')
         .eq('post_id', postId)
         .order('created_at', { ascending: true })
         .limit(30);
+
+      // Profils des auteurs (post + commentaires) en une seule requete
+      const authorIds = Array.from(new Set([
+        ...(postRow ? [postRow.user_id as string] : []),
+        ...((commentRows ?? []).map((c: any) => c.user_id as string)),
+      ].filter(Boolean)));
+      const profileMap: Record<string, { name: string | null; avatar_url: string | null }> = {};
+      if (authorIds.length > 0) {
+        const { data: profs } = await supabase
+          .from('ziko_user_profiles')
+          .select('id, name, avatar_url')
+          .in('id', authorIds);
+        (profs ?? []).forEach((p: any) => { profileMap[p.id] = { name: p.name, avatar_url: p.avatar_url }; });
+      }
 
       // Check if liked
       let likedByMe = false;
       if (user && postId) {
         const { data: like } = await supabase
-          .from('post_likes')
+          .from('ziko_post_likes')
           .select('post_id')
           .eq('post_id', postId)
           .eq('user_id', user.id)
@@ -97,11 +111,10 @@ export default function PostDetailRoute() {
       }
 
       if (postRow) {
-        const profile = (postRow as any).user_profiles;
+        const profile = profileMap[postRow.user_id as string];
         setPost({
           id: postRow.id,
           content: postRow.content,
-          image_url: postRow.image_url,
           likes_count: postRow.likes_count ?? 0,
           comments_count: postRow.comments_count ?? 0,
           created_at: postRow.created_at,
@@ -118,7 +131,7 @@ export default function PostDetailRoute() {
           id: c.id,
           content: c.content,
           created_at: c.created_at,
-          author_name: c.user_profiles?.name ?? null,
+          author_name: profileMap[c.user_id]?.name ?? null,
         }))
       );
     } catch (e) {
@@ -135,11 +148,11 @@ export default function PostDetailRoute() {
     if (liked) {
       setLiked(false);
       setLikeCount((c) => Math.max(0, c - 1));
-      await supabase.from('post_likes').delete().eq('post_id', postId).eq('user_id', userId);
+      await supabase.from('ziko_post_likes').delete().eq('post_id', postId).eq('user_id', userId);
     } else {
       setLiked(true);
       setLikeCount((c) => c + 1);
-      await supabase.from('post_likes').insert({ post_id: postId, user_id: userId });
+      await supabase.from('ziko_post_likes').insert({ post_id: postId, user_id: userId });
     }
   };
 
@@ -150,7 +163,7 @@ export default function PostDetailRoute() {
       const { data: { user } } = await supabase.auth.getUser();
       if (!user) { showAlert('Erreur', 'Non connecte'); return; }
 
-      await supabase.from('post_comments').insert({
+      await supabase.from('ziko_post_comments').insert({
         post_id: postId,
         user_id: user.id,
         content: commentText.trim(),

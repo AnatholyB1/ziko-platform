@@ -1,4 +1,5 @@
 import { create } from 'zustand';
+import { localDateKey } from './settings';
 
 export interface HydrationLog {
   id: string;
@@ -17,10 +18,10 @@ export interface Container {
 }
 
 const DEFAULT_CONTAINERS: Container[] = [
-  { id: 'glass', label: 'Verre', ml: 250, icon: '🥛', isDefault: true },
-  { id: 'bottle', label: 'Bouteille', ml: 500, icon: '🧴', isDefault: true },
-  { id: 'large-bottle', label: 'Grande bouteille', ml: 750, icon: '🍶', isDefault: true },
-  { id: 'litre', label: 'Litre', ml: 1000, icon: '💧', isDefault: true },
+  { id: 'glass', label: 'Verre', ml: 250, icon: 'water-outline', isDefault: true },
+  { id: 'bottle', label: 'Bouteille', ml: 500, icon: 'water-outline', isDefault: true },
+  { id: 'large-bottle', label: 'Grande bouteille', ml: 750, icon: 'water-outline', isDefault: true },
+  { id: 'litre', label: 'Litre', ml: 1000, icon: 'water-outline', isDefault: true },
 ];
 
 interface HydrationStore {
@@ -82,7 +83,7 @@ export const useHydrationStore = create<HydrationStore>((set, get) => ({
     const { data: { user } } = await supabase.auth.getUser();
     if (!user) return;
     const customContainers = containers.filter((c) => !c.isDefault);
-    await supabase.from('user_plugins').upsert({
+    await supabase.from('ziko_user_plugins').upsert({
       user_id: user.id,
       plugin_id: 'hydration',
       settings: { goal_ml: goalMl, custom_containers: customContainers, favorite_container_id: favoriteContainerId },
@@ -90,7 +91,7 @@ export const useHydrationStore = create<HydrationStore>((set, get) => ({
   },
 
   getTodayTotal: () => {
-    const today = new Date().toISOString().split('T')[0];
+    const today = localDateKey();
     return get().logs
       .filter((l) => l.date === today)
       .reduce((sum, l) => sum + l.amount_ml, 0);
@@ -108,16 +109,16 @@ export const useHydrationStore = create<HydrationStore>((set, get) => ({
     try {
       const { data: { user } } = await supabase.auth.getUser();
       if (!user) return;
-      const today = new Date().toISOString().split('T')[0];
+      const today = localDateKey();
       const { data } = await supabase
-        .from('hydration_logs')
+        .from('ziko_hydration_logs')
         .select('*')
         .eq('user_id', user.id)
         .eq('date', today)
         .order('created_at', { ascending: false });
       set({ logs: data ?? [] });
       const { data: profile } = await supabase
-        .from('user_plugins')
+        .from('ziko_user_plugins')
         .select('settings')
         .eq('user_id', user.id)
         .eq('plugin_id', 'hydration')

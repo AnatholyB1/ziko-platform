@@ -29,14 +29,14 @@ export async function ai_programs_generate(
 
   // Fetch user profile for context
   const { data: profile } = await db
-    .from('user_profiles')
+    .from('ziko_user_profiles')
     .select('name, weight_kg, height_cm, goal')
     .eq('id', userId)
     .single();
 
   // Fetch available exercises
   const { data: exercises } = await db
-    .from('exercises')
+    .from('ziko_exercises')
     .select('name, category, muscle_groups')
     .limit(100);
 
@@ -75,25 +75,17 @@ Return ONLY valid JSON:
     throw new Error(`Failed to generate program: ${genErr instanceof Error ? genErr.message : String(genErr)}`);
   }
 
-  let programData: any;
-  try {
-    // Strip markdown code fences if present: ```json ... ``` or ``` ... ```
-    const jsonStr = rawText.replace(/^```(?:json)?\s*/i, '').replace(/\s*```\s*$/, '').trim();
-    programData = JSON.parse(jsonStr);
-  } catch {
-    // Last-resort: try to find JSON object in the text
-    const match = rawText.match(/\{[\s\S]*\}/);
-    if (match) {
-      try { programData = JSON.parse(match[0]); } catch { programData = { raw: rawText }; }
-    } else {
-      programData = { raw: rawText };
-    }
+  const programData = parseProgramJson(rawText);
+  if (!programData) {
+    // Never store raw model text as a program (it would become an empty/unreadable "active" one).
+    throw new Error("Le programme généré est illisible (JSON invalide). Réessaie la génération.");
   }
 
   const programName = programData.name ?? `${goal} ${split_type} ${days_per_week}d`;
 
+  // Inserted inactive: activation goes through ziko_set_active_program (single active program).
   const { data, error } = await db
-    .from('ai_generated_programs')
+    .from('ziko_ai_generated_programs')
     .insert({
       user_id: userId,
       name: programName,
@@ -103,13 +95,45 @@ Return ONLY valid JSON:
       experience: experience_level,
       equipment,
       program_data: programData,
-      is_active: true,
+      is_active: false,
     })
     .select('id, name, goal, days_per_week')
     .single();
 
   if (error) throw new Error(error.message);
-  return { success: true, program: { ...data, program_data: programData } };
+
+  const { error: rpcError } = await db.rpc('ziko_set_active_program', {
+    p_kind: 'ai',
+    p_program_id: (data as { id: string }).id,
+  });
+  if (rpcError) {
+    // Do not leave an orphan, never-activated row behind.
+    await db.from('ziko_ai_generated_programs').delete().eq('id', (data as { id: string }).id);
+    throw new Error(`Impossible d'activer le programme: ${rpcError.message}`);
+  }
+  return { success: true, program: { ...data, is_active: true, program_data: programData } };
+}
+
+/** Parses the model output into a program object; returns null when no valid JSON object is found. */
+export function parseProgramJson(rawText: string): Record<string, any> | null {
+  const isObj = (v: unknown): v is Record<string, any> => !!v && typeof v === 'object' && !Array.isArray(v);
+  const jsonStr = rawText.replace(/^```(?:json)?\s*/i, '').replace(/\s*```\s*$/, '').trim();
+  try {
+    const v = JSON.parse(jsonStr);
+    if (isObj(v)) return v;
+  } catch {
+    /* fall through */
+  }
+  const match = rawText.match(/\{[\s\S]*\}/);
+  if (match) {
+    try {
+      const v = JSON.parse(match[0]);
+      if (isObj(v)) return v;
+    } catch {
+      /* fall through */
+    }
+  }
+  return null;
 }
 
 // ── Tool: ai_programs_list ─────────────────────────────────
@@ -121,7 +145,7 @@ export async function ai_programs_list(
   const db = clientForUser(userToken);
 
   const { data, error } = await db
-    .from('ai_generated_programs')
+    .from('ziko_ai_generated_programs')
     .select('id, name, goal, split_type, days_per_week, is_active, created_at')
     .eq('user_id', userId)
     .order('created_at', { ascending: false });
@@ -148,7 +172,7 @@ export async function ai_programs_adjust(
 
   // Fetch current program
   const { data: program, error: fetchErr } = await db
-    .from('ai_generated_programs')
+    .from('ziko_ai_generated_programs')
     .select('*')
     .eq('id', program_id)
     .eq('user_id', userId)
@@ -178,7 +202,7 @@ For "less_volume": remove sets.`;
   }
 
   const { error } = await db
-    .from('ai_generated_programs')
+    .from('ziko_ai_generated_programs')
     .update({ program_data: adjusted })
     .eq('id', program_id)
     .eq('user_id', userId);

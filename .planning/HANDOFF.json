@@ -30,5 +30,65 @@
   ],
   "uncommitted_files": [],
   "next_action": "/gsd-execute-phase 25 --gaps-only — fix focus trap in revoke modal (minor, 1 gap)",
-  "context_notes": "Phase 25 fully executed. UAT ran this session via automated browser verification. One minor gap: Tab focus trap in RevokeModal doesn't wrap. Build error in login.ts was found and fixed mid-UAT."
+  "context_notes": "Phase 25 fully executed. UAT ran this session via automated browser verification. One minor gap: Tab focus trap in RevokeModal doesn't wrap. Build error in login.ts was found and fixed mid-UAT.",
+  "phase6_smoke_items_from_phase5": [
+    {"id":"bk-clients-links-me","surface":"backend","bucket":"ziko-coach-kyc","item":"GET /coach/clients/links/me: full-route smoke against portfolio after the table-name codemod"},
+    {"id":"bk-videos-upload-url","surface":"backend","bucket":"ziko-coach-videos","item":"POST /coach/videos/upload-url: full-route smoke against portfolio after the table-name codemod"},
+    {"id":"bk-videos-signed-url","surface":"backend","bucket":"ziko-coach-videos","item":"GET /coach/videos/:videoId/signed-url: full-route smoke against portfolio after the table-name codemod"},
+    {"id":"bk-videos-audio-url","surface":"backend","bucket":"ziko-coach-videos","item":"GET /coach/videos/annotations/:annotationId/audio-url: full-route smoke against portfolio after the table-name codemod"},
+    {"id":"bk-exercises-media-url","surface":"backend","bucket":"ziko-coach-exercises","item":"GET /coach/exercises/:id/media-url: full-route smoke against portfolio after the table-name codemod"},
+    {"id":"bk-imports-create","surface":"backend","bucket":"ziko-ai-imports","item":"POST /coach/imports: full-route smoke against portfolio after the table-name codemod"},
+    {"id":"ui-mobile-avatar","surface":"mobile profile","bucket":"ziko-avatars","item":"avatar upload and display (D-10 UI-level flow)"},
+    {"id":"ui-mobile-profile-photo","surface":"mobile profile","bucket":"ziko-profile-photos","item":"profile photo upload, display and remove (D-02 quirk expected: private bucket, public SELECT policy, no DELETE policy)"},
+    {"id":"ui-mobile-exercise-media","surface":"mobile workout","bucket":"ziko-exercise-media","item":"exercise media display in the exercise screen and picker"},
+    {"id":"ui-nutrition-scan","surface":"plugin-nutrition","bucket":"ziko-scan-photos","item":"scan photo upload via /storage/upload-url and display"},
+    {"id":"ui-plugin-coach-logo","surface":"plugin-coach","bucket":"ziko-coach-logos","item":"coach logo display"},
+    {"id":"ui-web-kyc","surface":"web coach","bucket":"ziko-coach-kyc","item":"KYC document upload and api/photo display"},
+    {"id":"ui-web-exercise-media","surface":"web coach","bucket":"ziko-coach-exercises","item":"coach exercise media upload"},
+    {"id":"ui-web-logo","surface":"web coach","bucket":"ziko-coach-logos","item":"coach logo upload and branding preview"},
+    {"id":"ui-web-ai-import","surface":"web coach","bucket":"ziko-ai-imports","item":"coach AI import upload"},
+    {"id":"ui-athlete-video","surface":"mobile athlete + web coach","bucket":"ziko-coach-videos","item":"athlete video upload and coach view"},
+    {"id":"codemod-merge","surface":"codemod","bucket":"all ziko- buckets","item":"re-run 11-codemod-buckets.mjs --apply on a fresh main (or rebase gsd/phase-5-bucket-codemod), run --check with its repo-wide residual pass, merge together with the Vercel env flip, never before"}
+  ],
+  "phase7_handoff_from_phase6": {
+    "backend_flip_at": "2026-10-03T14:29:36Z",
+    "web_flip_at": "2026-10-03T15:08:02Z",
+    "mobile_release_tag": "v1.5.1 (Android build 1.5.0 versionCode 16 submitted to Play production; v1.5.0 tag failed at Setup EAS; iOS not released)",
+    "rollback_window_starts_at": "2026-10-03T14:29:36Z",
+    "ziko_untouched": true,
+    "phase6_status": "not complete: mobile flip not achieved (06-19 partial, 06-18 device checklist waived); 06-20 Task 3 credential retirement pending",
+    "open_items": [
+      "iOS release: Sign in with Apple missing from the provisioning profile; enable it on the App ID, regenerate via eas credentials, tag v1.5.2",
+      "Play Console: confirm state of Android 1.5.0 (versionCode 16) production release",
+      "App never device-tested against portfolio (M-01..M-12 waived); 6 mobile UI carried items have API-level evidence only",
+      "Anthropic balance empty: AI chat never verified on portfolio",
+      "API crons return 401 (pre-existing since at least 2026-09-29); check CRON_SECRET",
+      "Preview/Development Vercel env scopes of shared web records may still hold ziko values; SUPABASE_PUBLISHABLE_KEY on ziko-web untouched",
+      "Orphan test PNG in ziko-coach-exercises bucket",
+      "Revoke stale CI token ziko-ci-portfolio (keep ziko-ci-portfolio-2, CI uses it)",
+      "Revoke PAT ziko-cutover-phase6; rotate the Vercel protection bypass secret",
+      "CI verify secrets point at scratch; two remote timing specs skip on CI (PR #40)",
+      "Sevalys (sv_*) tenant drift on portfolio is live traffic, not ours",
+      "Old mobile binaries pointing at ziko keep writing to ziko until users update: define the Phase 7 drain window before decommission"
+    ]
+  },
+  "phase7_result": {
+    "ziko_deleted_at": "2026-10-06T13:59:22Z",
+    "method": "api",
+    "backup_archive_sha256_prefix": "1732e313ee71",
+    "backup_retention_review_at": "2027-04-06",
+    "decom_01": "waived by user (D-01)",
+    "credential_retirement": "outstanding: PATs ziko-cutover-phase6 and ziko-decom-phase7, Vercel bypass secret",
+    "deferred": [
+      "API crons 401",
+      "iOS release (Sign in with Apple in provisioning profile)",
+      "Play Console state of Android 1.5.0 (versionCode 16)",
+      "Anthropic balance / AI chat never verified on portfolio",
+      "orphan test PNG in ziko-coach-exercises",
+      "backup retention review at 6 months (GDPR)",
+      "CI remote verify specs disabled",
+      "leftover Vercel resources redis-crimson-brush, redis-ziko, Neon potsgres-ziko",
+      "Phase 6 credential retirement (06-20 Task 3) open"
+    ]
+  }
 }

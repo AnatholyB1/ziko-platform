@@ -2,10 +2,12 @@ import type { PluginManifest } from '@ziko/plugin-sdk';
 
 const nutritionManifest: PluginManifest = {
   id: 'nutrition',
-  name: 'Nutrition Tracker',
+  /** Progressive unlock: athlete level required (1-5). */
+  minLevel: 1,
+  name: 'Suivi nutritionnel',
   version: '1.0.0',
   description:
-    'Track your daily nutrition: log meals, monitor macros, and get AI-powered dietary advice tailored to your fitness goals.',
+    "Suis ton alimentation au quotidien : enregistre tes repas, surveille tes macros et reçois des conseils nutritionnels IA adaptés à tes objectifs.",
   icon: 'restaurant',
   category: 'nutrition',
   price: 'free',
@@ -97,7 +99,7 @@ You have access to the user's daily nutrition logs. When discussing food or diet
   routes: [
     {
       path: '/(plugins)/nutrition/log',
-      title: 'Log Meal',
+      title: 'Ajouter un repas',
       icon: 'restaurant',
       showInTabBar: false,
     },

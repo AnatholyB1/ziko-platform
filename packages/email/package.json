@@ -12,6 +12,16 @@
       "import": "./dist/WeeklyDigest.mjs",
       "require": "./dist/WeeklyDigest.cjs",
       "types": "./dist/WeeklyDigest.d.ts"
+    },
+    "./templates/ReloginNotice": {
+      "import": "./dist/ReloginNotice.mjs",
+      "require": "./dist/ReloginNotice.cjs",
+      "types": "./dist/ReloginNotice.d.ts"
+    },
+    "./templates/VerifyEmailCode": {
+      "import": "./dist/VerifyEmailCode.mjs",
+      "require": "./dist/VerifyEmailCode.cjs",
+      "types": "./dist/VerifyEmailCode.d.ts"
     }
   },
   "files": ["dist"],

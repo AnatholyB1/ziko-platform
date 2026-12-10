@@ -9,7 +9,9 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import { router } from 'expo-router';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
-import { useThemeStore } from '@ziko/plugin-sdk';
+import { useThemeStore, getActionPrimary } from '@ziko/plugin-sdk';
+import { LeagueEntryCard } from '../league/cards';
+import { fetchLeagueState } from '../league/api';
 import { SubTabs, AISuggestion } from '@ziko/ui';
 import { formatDistanceToNow, differenceInDays } from 'date-fns';
 import { fr } from 'date-fns/locale';
@@ -129,13 +131,24 @@ export default function CommunityPlugin({ supabase }: CommunityPluginProps) {
   });
   const userId = userInfo?.id ?? null;
 
+  // ── Ligue (P26) : etat pour la carte d'entree (cloture paresseuse des semaines en base, idempotente) ──
+  const { data: leagueEntry } = useQuery({
+    queryKey: ['leagueEntry', userId],
+    enabled: !!userId,
+    staleTime: 60_000,
+    queryFn: async () => {
+      const r = await fetchLeagueState(supabase, userId as string);
+      return r.ok ? r.state : null;
+    },
+  });
+
   // ── Friendships query ─────────────────────────────────────────────────────────
   const { data: friendships = [] } = useQuery<Friendship[]>({
     queryKey: ['friendships', userId],
     queryFn: async () => {
       if (!userId) return [];
       const { data, error } = await supabase
-        .from('friendships')
+        .from('ziko_friendships')
         .select('requester_id, addressee_id')
         .or(`requester_id.eq.${userId},addressee_id.eq.${userId}`)
         .eq('status', 'accepted');
@@ -160,13 +173,26 @@ export default function CommunityPlugin({ supabase }: CommunityPluginProps) {
     queryFn: async () => {
       if (!userId || friendIds.length === 0) return [];
       const { data, error } = await supabase
-        .from('workout_sessions')
-        .select('id, name, user_id, started_at, total_duration_seconds, user_profiles!inner(name)')
+        .from('ziko_workout_sessions')
+        .select('id, name, user_id, started_at, total_duration_active_seconds')
         .in('user_id', friendIds)
         .order('started_at', { ascending: false })
         .limit(20);
       if (error) throw error;
-      return data ?? [];
+      const sessions = (data ?? []) as any[];
+      // No FK from sessions to ziko_user_profiles (both reference auth.users): fetch names separately.
+      const ids = Array.from(new Set(sessions.map((s) => s.user_id)));
+      const { data: profiles } = ids.length
+        ? await supabase.from('ziko_user_profiles').select('id, name').in('id', ids)
+        : { data: [] as any[] };
+      const nameById = new Map<string, string | null>(
+        (profiles ?? []).map((p: any) => [p.id, p.name] as [string, string | null]),
+      );
+      return sessions.map((s) => ({
+        ...s,
+        total_duration_seconds: s.total_duration_active_seconds ?? 0,
+        user_profiles: { name: nameById.get(s.user_id) ?? null },
+      })) as WorkoutSession[];
     },
     enabled: !!userId && friendIds.length > 0,
   });
@@ -179,8 +205,8 @@ export default function CommunityPlugin({ supabase }: CommunityPluginProps) {
     queryKey: ['challenges_active', userId],
     queryFn: async () => {
       const { data, error } = await supabase
-        .from('challenges')
-        .select('*, challenge_participants!left(user_id, score, status)')
+        .from('ziko_challenges')
+        .select('*, challenge_participants:ziko_challenge_participants!left(user_id, score, status)')
         .eq('status', 'active')
         .gt('end_date', new Date().toISOString())
         .limit(20);
@@ -194,7 +220,7 @@ export default function CommunityPlugin({ supabase }: CommunityPluginProps) {
   const joinMutation = useMutation({
     mutationFn: async (challengeId: string) => {
       const { error } = await supabase
-        .from('challenge_participants')
+        .from('ziko_challenge_participants')
         .insert({ challenge_id: challengeId, user_id: userId, status: 'joined' });
       if (error) throw error;
     },
@@ -271,6 +297,14 @@ export default function CommunityPlugin({ supabase }: CommunityPluginProps) {
         contentContainerStyle={{ paddingHorizontal: 16, paddingTop: 16, paddingBottom: 100 }}
         showsVerticalScrollIndicator={false}
       >
+        <LeagueEntryCard
+          state={leagueEntry ?? null}
+          c={{
+            surface: theme.surface, border: theme.border, text: theme.text, muted: theme.muted,
+            primary: theme.primary, action: getActionPrimary(theme), success: '#2E7D32',
+          }}
+          onPress={() => router.push('/(app)/(plugins)/community/league' as any)}
+        />
         <AISuggestion
           text="Tes amis restent actifs. Consulte le fil pour rester motivé !"
           tintColor="#2E7BF6"

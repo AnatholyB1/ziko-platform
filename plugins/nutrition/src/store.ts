@@ -1,4 +1,5 @@
 import { create } from 'zustand';
+import { DEFAULT_NUTRITION_TARGETS, localDateKey } from '@ziko/plugin-sdk';
 
 interface NutritionEntry {
   id: string;
@@ -57,11 +58,11 @@ export interface TDEEProfile {
 
 export const useNutritionStore = create<NutritionState>()((set, get) => ({
   todayLogs: [],
-  selectedDate: new Date().toISOString().split('T')[0],
-  calorieGoal: 2400,
-  proteinGoal: 150,
-  carbsGoal: 300,
-  fatGoal: 67,
+  selectedDate: localDateKey(),
+  calorieGoal: DEFAULT_NUTRITION_TARGETS.calories,
+  proteinGoal: DEFAULT_NUTRITION_TARGETS.protein_g,
+  carbsGoal: DEFAULT_NUTRITION_TARGETS.carbs_g,
+  fatGoal: DEFAULT_NUTRITION_TARGETS.fat_g,
   isLoading: false,
   tdeeProfile: null,
 
@@ -85,7 +86,7 @@ export const useNutritionStore = create<NutritionState>()((set, get) => ({
     const { tdeeProfile, calorieGoal, proteinGoal, carbsGoal, fatGoal } = get();
     const { data: { user } } = await supabase.auth.getUser();
     if (!user) return;
-    await supabase.from('user_plugins').upsert({
+    await supabase.from('ziko_user_plugins').upsert({
       user_id: user.id,
       plugin_id: 'nutrition',
       settings: { tdee_profile: tdeeProfile, calorie_goal: calorieGoal, protein_goal: proteinGoal, carbs_goal: carbsGoal, fat_goal: fatGoal },
@@ -96,7 +97,7 @@ export const useNutritionStore = create<NutritionState>()((set, get) => ({
     const { data: { user } } = await supabase.auth.getUser();
     if (!user) return;
     const { data } = await supabase
-      .from('user_plugins')
+      .from('ziko_user_plugins')
       .select('settings')
       .eq('user_id', user.id)
       .eq('plugin_id', 'nutrition')

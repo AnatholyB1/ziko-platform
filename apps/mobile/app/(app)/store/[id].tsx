@@ -8,9 +8,11 @@ import { router, useLocalSearchParams } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import { supabase } from '../../../src/lib/supabase';
 import { useAuthStore } from '../../../src/stores/authStore';
-import { showAlert } from '@ziko/plugin-sdk';
+import { uninstallDecision } from '../../../src/lib/mandatoryPlugins';
+import { showAlert, formatDateFr } from '@ziko/plugin-sdk';
 
-import { usePluginRegistry, useTranslation } from '@ziko/plugin-sdk';
+import { usePluginRegistry, useTranslation, isPluginUnlocked, getPluginMinLevel } from '@ziko/plugin-sdk';
+import { storeDescription } from '../../../src/lib/pluginCopy';
 import type { PluginManifest } from '@ziko/plugin-sdk';
 
 // ── Design tokens ──────────────────────────────────────────
@@ -69,6 +71,7 @@ const PERM_KEYS: Record<string, string> = {
 export default function PluginDetailScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
   const user = useAuthStore((s) => s.user);
+  const effectiveLevel = useAuthStore((s) => s.effectiveLevel);
   const { registerPlugin } = usePluginRegistry();
   const { t } = useTranslation();
 
@@ -87,8 +90,8 @@ export default function PluginDetailScreen() {
     if (!id) return;
 
     const [regRes, reviewsRes] = await Promise.all([
-      supabase.from('plugins_registry').select('manifest').eq('plugin_id', id).single(),
-      supabase.from('plugin_reviews').select('*').eq('plugin_id', id).order('created_at', { ascending: false }),
+      supabase.from('ziko_plugins_registry').select('manifest').eq('plugin_id', id).single(),
+      supabase.from('ziko_plugin_reviews').select('*').eq('plugin_id', id).order('created_at', { ascending: false }),
     ]);
 
     if (regRes.data) setManifest(regRes.data.manifest as PluginManifest);
@@ -98,7 +101,7 @@ export default function PluginDetailScreen() {
     const userIds = [...new Set(allReviews.map((r) => r.user_id))];
     if (userIds.length > 0) {
       const { data: profiles } = await supabase
-        .from('user_profiles')
+        .from('ziko_user_profiles')
         .select('id, name')
         .in('id', userIds);
       const nameMap: Record<string, string> = {};
@@ -111,7 +114,7 @@ export default function PluginDetailScreen() {
     if (user) {
       setMyReview(allReviews.find((r) => r.user_id === user.id) ?? null);
       const { data: up } = await supabase
-        .from('user_plugins').select('plugin_id')
+        .from('ziko_user_plugins').select('plugin_id')
         .eq('user_id', user.id).eq('plugin_id', id).maybeSingle();
       setIsInstalled(!!up);
     }
@@ -124,6 +127,14 @@ export default function PluginDetailScreen() {
   // ── Install / Uninstall ────────
   const install = async () => {
     if (!user || !manifest || !id) return;
+    if (!isPluginUnlocked(manifest, effectiveLevel)) {
+      showAlert(
+        t('plugins.locked.title', { name: manifest.name }),
+        t('plugins.locked.message', { level: getPluginMinLevel(manifest), current: effectiveLevel }),
+        [{ text: t('plugins.locked.cta') }],
+      );
+      return;
+    }
     const perms = manifest.requiredPermissions ?? [];
     showAlert(
       t('store.installConfirm', { name: manifest.name }),
@@ -134,7 +145,7 @@ export default function PluginDetailScreen() {
         { text: t('general.cancel'), style: 'cancel' },
         {
           text: t('store.install'), onPress: async () => {
-            const { error } = await supabase.from('user_plugins').upsert({ user_id: user.id, plugin_id: id, is_enabled: true });
+            const { error } = await supabase.from('ziko_user_plugins').upsert({ user_id: user.id, plugin_id: id, is_enabled: true });
             if (!error) { setIsInstalled(true); registerPlugin(manifest); }
           },
         },
@@ -144,11 +155,16 @@ export default function PluginDetailScreen() {
 
   const uninstall = async () => {
     if (!user || !id) return;
+    const decision = uninstallDecision(String(id), manifest as any);
+    if (!decision.allowed) {
+      showAlert(decision.title, decision.message);
+      return;
+    }
     showAlert(t('store.uninstall') + ' ?', t('store.uninstallConfirm'), [
       { text: t('general.cancel'), style: 'cancel' },
       {
         text: t('store.uninstall'), style: 'destructive', onPress: async () => {
-          await supabase.from('user_plugins').delete().eq('user_id', user.id).eq('plugin_id', id);
+          await supabase.from('ziko_user_plugins').delete().eq('user_id', user.id).eq('plugin_id', id);
           setIsInstalled(false);
         },
       },
@@ -173,9 +189,9 @@ export default function PluginDetailScreen() {
       body: reviewBody.trim() || null,
     };
     if (myReview) {
-      await supabase.from('plugin_reviews').update(payload).eq('id', myReview.id);
+      await supabase.from('ziko_plugin_reviews').update(payload).eq('id', myReview.id);
     } else {
-      await supabase.from('plugin_reviews').insert(payload);
+      await supabase.from('ziko_plugin_reviews').insert(payload);
     }
     setSubmitting(false);
     setShowReviewForm(false);
@@ -190,7 +206,7 @@ export default function PluginDetailScreen() {
       { text: t('general.cancel'), style: 'cancel' },
       {
         text: t('general.delete'), style: 'destructive', onPress: async () => {
-          await supabase.from('plugin_reviews').delete().eq('id', myReview.id);
+          await supabase.from('ziko_plugin_reviews').delete().eq('id', myReview.id);
           setMyReview(null);
           await load();
         },
@@ -266,7 +282,7 @@ export default function PluginDetailScreen() {
 
             {/* Short description */}
             <Text style={{ fontSize: 13, color: 'rgba(255,250,246,0.7)', marginTop: 10, lineHeight: 20 }}>
-              {manifest.description}
+              {storeDescription(String(id), manifest.description)}
             </Text>
 
             {/* Full-width CTA */}
@@ -322,7 +338,7 @@ export default function PluginDetailScreen() {
           {/* ── À propos ────────────────────── */}
           <Card>
             <Text style={{ fontSize: 16, fontWeight: '700', color: TEXT, marginBottom: 10 }}>À propos</Text>
-            <Text style={{ color: MUTED, fontSize: 14, lineHeight: 22 }}>{manifest.description}</Text>
+            <Text style={{ color: MUTED, fontSize: 14, lineHeight: 22 }}>{storeDescription(String(id), manifest.description)}</Text>
             {/* Screenshots */}
             {screenshots && screenshots.length > 0 && (
               <ScrollView
@@ -547,7 +563,7 @@ export default function PluginDetailScreen() {
                     <Text style={{ color: MUTED, fontSize: 13, marginTop: 4, lineHeight: 19 }}>{review.body}</Text>
                   )}
                   <Text style={{ color: MUTED, fontSize: 11, marginTop: 8 }}>
-                    {new Date(review.created_at).toLocaleDateString('fr-FR', { day: 'numeric', month: 'long', year: 'numeric' })}
+                    {formatDateFr(new Date(review.created_at), { day: 'numeric', month: 'long', year: 'numeric' })}
                   </Text>
                 </View>
               ))}

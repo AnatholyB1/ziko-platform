@@ -1,11 +1,26 @@
 import { Hono } from 'hono';
 import { authMiddleware } from '../middleware/auth.js';
 import { createClient } from '@supabase/supabase-js';
+import { createServiceRpcClient } from '../lib/serviceClient.js';
 
 const supabase = createClient(
   process.env.SUPABASE_URL!,
   process.env.SUPABASE_PUBLISHABLE_KEY!,
 );
+
+// Client PORTEUR DU JWT de l'athlete : le client ci-dessus est anonyme (auth.uid() NULL), donc la RLS
+// (form_instances_athlete / form_responses_athlete) renvoie 0 ligne. Les routes athlete lisent/ecrivent
+// ses propres lignes via ce client (run3 : /athlete/forms/pending).
+function athleteDb(c: { req: { header: (n: string) => string | undefined } }) {
+  const jwt = c.req.header('Authorization')?.slice(7) ?? '';
+  return createClient(process.env.SUPABASE_URL!, process.env.SUPABASE_PUBLISHABLE_KEY!, {
+    auth: { autoRefreshToken: false, persistSession: false },
+    global: { headers: { Authorization: `Bearer ${jwt}` } },
+  });
+}
+
+// ziko_create_form_instances_for_trigger est reservee a service_role (migration 20261201270100).
+const formsRpc = createServiceRpcClient();
 
 const router = new Hono();
 router.use('*', authMiddleware);
@@ -17,7 +32,7 @@ router.get('/coach/forms', async (c) => {
   const { userId } = c.get('auth');
   try {
     const { data, error } = await supabase
-      .from('coach_forms')
+      .from('ziko_coach_forms')
       .select('*')
       .eq('coach_id', userId)
       .order('created_at', { ascending: false });
@@ -47,7 +62,7 @@ router.post('/coach/forms', async (c) => {
     }
 
     const { data, error } = await supabase
-      .from('coach_forms')
+      .from('ziko_coach_forms')
       .insert({
         coach_id: userId,
         title: title.trim(),
@@ -86,7 +101,7 @@ router.patch('/coach/forms/:id', async (c) => {
     if (status !== undefined) updates.status = status;
 
     const { data, error } = await supabase
-      .from('coach_forms')
+      .from('ziko_coach_forms')
       .update(updates)
       .eq('id', id)
       .eq('coach_id', userId)
@@ -121,7 +136,7 @@ router.post('/coach/forms/:id/publish', async (c) => {
     }
 
     const { data, error } = await supabase
-      .from('coach_forms')
+      .from('ziko_coach_forms')
       .update({ status: 'active', updated_at: new Date().toISOString() })
       .eq('id', id)
       .eq('coach_id', userId)
@@ -139,7 +154,7 @@ router.post('/coach/forms/:id/publish', async (c) => {
     // Distribute form instances after activation
     if (target === 'one' && client_id) {
       // Send to one specific client
-      const { error: rpcErr } = await supabase.rpc('create_form_instances_for_trigger', {
+      const { error: rpcErr } = await formsRpc.rpc('ziko_create_form_instances_for_trigger', {
         p_trigger_type: 'manual',
         p_athlete_id: client_id,
         p_coach_id: userId,
@@ -148,7 +163,7 @@ router.post('/coach/forms/:id/publish', async (c) => {
     } else {
       // Send to all linked clients (target === 'all' or omitted)
       const { data: linkedClients, error: clientsErr } = await supabase
-        .from('coach_client_links')
+        .from('ziko_coach_client_links')
         .select('client_id')
         .eq('coach_id', userId)
         .is('revoked_at', null);
@@ -157,7 +172,7 @@ router.post('/coach/forms/:id/publish', async (c) => {
         console.warn('[POST /coach/forms/:id/publish] clients fetch error:', clientsErr.message);
       } else {
         for (const link of linkedClients ?? []) {
-          const { error: rpcErr } = await supabase.rpc('create_form_instances_for_trigger', {
+          const { error: rpcErr } = await formsRpc.rpc('ziko_create_form_instances_for_trigger', {
             p_trigger_type: 'manual',
             p_athlete_id: link.client_id,
             p_coach_id: userId,
@@ -194,7 +209,7 @@ router.post('/coach/forms/:id/send', async (c) => {
     }
 
     const { data: form, error: formErr } = await supabase
-      .from('coach_forms')
+      .from('ziko_coach_forms')
       .select('id, status')
       .eq('id', id)
       .eq('coach_id', userId)
@@ -210,7 +225,7 @@ router.post('/coach/forms/:id/send', async (c) => {
 
     let totalCount = 0;
     for (const athleteId of athlete_ids as string[]) {
-      const { data, error } = await supabase.rpc('create_form_instances_for_trigger', {
+      const { data, error } = await formsRpc.rpc('ziko_create_form_instances_for_trigger', {
         p_trigger_type: 'manual',
         p_athlete_id: athleteId,
         p_coach_id: userId,
@@ -232,12 +247,12 @@ router.post('/coach/forms/:id/send', async (c) => {
 router.get('/athlete/forms/pending', async (c) => {
   const { userId } = c.get('auth');
   try {
-    const { data, error } = await supabase
-      .from('form_instances')
+    const { data, error } = await athleteDb(c)
+      .from('ziko_form_instances')
       .select(`
         id,
         form_id,
-        coach_forms!inner (
+        coach_forms:ziko_coach_forms!inner (
           title,
           questions
         )
@@ -282,8 +297,9 @@ router.post('/athlete/forms/:instanceId/submit', async (c) => {
     const { answers } = body as { answers?: unknown[] };
 
     // Fetch the instance and verify ownership
-    const { data: instance, error: fetchError } = await supabase
-      .from('form_instances')
+    const db = athleteDb(c);
+    const { data: instance, error: fetchError } = await db
+      .from('ziko_form_instances')
       .select('id, status, form_id')
       .eq('id', instanceId)
       .eq('athlete_id', userId)
@@ -298,8 +314,8 @@ router.post('/athlete/forms/:instanceId/submit', async (c) => {
     }
 
     // Insert form_responses
-    const { data: responseRow, error: insertError } = await supabase
-      .from('form_responses')
+    const { data: responseRow, error: insertError } = await db
+      .from('ziko_form_responses')
       .insert({
         instance_id: instanceId,
         athlete_id: userId,
@@ -311,8 +327,8 @@ router.post('/athlete/forms/:instanceId/submit', async (c) => {
     if (insertError) throw insertError;
 
     // Update instance status
-    const { error: updateError } = await supabase
-      .from('form_instances')
+    const { error: updateError } = await db
+      .from('ziko_form_instances')
       .update({ status: 'submitted', submitted_at: new Date().toISOString() })
       .eq('id', instanceId);
 
@@ -331,15 +347,17 @@ const cronRouter = new Hono();
 
 cronRouter.get('/cron/trigger-fixed-date', async (c) => {
   try {
-    const secret = c.req.header('x-cron-secret');
-    if (!secret || secret !== process.env.CRON_SECRET) {
+    // Vercel cron sends `Authorization: Bearer $CRON_SECRET`; x-cron-secret kept for manual calls.
+    const secret =
+      c.req.header('x-cron-secret') ?? c.req.header('authorization')?.replace(/^Bearer /, '');
+    if (!process.env.CRON_SECRET || secret !== process.env.CRON_SECRET) {
       return c.json({ error: 'Unauthorized' }, 401);
     }
 
     const todayISO = new Date().toISOString().slice(0, 10);
 
     const { data: forms, error: formsErr } = await supabase
-      .from('coach_forms')
+      .from('ziko_coach_forms')
       .select('id, coach_id, trigger_config')
       .eq('status', 'active')
       .filter('trigger_config->>type', 'eq', 'fixed_date');
@@ -355,7 +373,7 @@ cronRouter.get('/cron/trigger-fixed-date', async (c) => {
 
     for (const form of matchingForms) {
       const { data: athletes, error: athletesErr } = await supabase
-        .from('coach_client_links')
+        .from('ziko_coach_client_links')
         .select('client_id')
         .eq('coach_id', form.coach_id)
         .is('revoked_at', null);
@@ -366,8 +384,8 @@ cronRouter.get('/cron/trigger-fixed-date', async (c) => {
       }
 
       for (const athlete of athletes ?? []) {
-        const { data, error: rpcErr } = await supabase.rpc(
-          'create_form_instances_for_trigger',
+        const { data, error: rpcErr } = await formsRpc.rpc(
+          'ziko_create_form_instances_for_trigger',
           {
             p_trigger_type: 'fixed_date',
             p_athlete_id: athlete.client_id,

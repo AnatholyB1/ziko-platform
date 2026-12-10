@@ -11,7 +11,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import { useRouter } from 'expo-router';
 import { useQuery } from '@tanstack/react-query';
-import { useThemeStore, showAlert } from '@ziko/plugin-sdk';
+import { useThemeStore, showAlert, getMedicalDisclaimer } from '@ziko/plugin-sdk';
 import { SubTabs, AISuggestion, PluginHeader } from '@ziko/ui';
 import { useWearablesStore } from '../store';
 
@@ -44,8 +44,8 @@ interface WearableDailySummary {
 interface HealthSyncLog {
   user_id: string;
   platform: 'apple_health' | 'health_connect';
-  last_sync_at: string;
-  status: string;
+  synced_at: string;
+  data_type: string;
 }
 
 // ─── Helpers ─────────────────────────────────────────────────────────────────
@@ -191,7 +191,7 @@ export default function WearablesPlugin({ supabase }: { supabase: any }) {
     queryFn: async () => {
       if (!userId) return [];
       const { data, error } = await supabase
-        .from('wearable_daily_summary')
+        .from('ziko_wearable_daily_summary')
         .select('*')
         .eq('user_id', userId)
         .eq('date', today)
@@ -211,10 +211,10 @@ export default function WearablesPlugin({ supabase }: { supabase: any }) {
     queryFn: async () => {
       if (!userId) return [];
       const { data, error } = await supabase
-        .from('health_sync_log')
+        .from('ziko_health_sync_log')
         .select('*')
         .eq('user_id', userId)
-        .order('last_sync_at', { ascending: false });
+        .order('synced_at', { ascending: false });
       if (error) throw error;
       return data ?? [];
     },
@@ -377,7 +377,7 @@ export default function WearablesPlugin({ supabase }: { supabase: any }) {
                     <Ionicons name="cloud-done-outline" size={18} color="#2E9E5B" />
                     <View style={{ flex: 1 }}>
                       <Text style={{ color: theme.muted, fontSize: 12 }}>
-                        Dernière sync BD : {formatSyncTime(log.last_sync_at)} · {log.status}
+                        Dernière sync BD : {formatSyncTime(log.synced_at)} · {log.data_type}
                       </Text>
                     </View>
                   </View>
@@ -482,6 +482,7 @@ export default function WearablesPlugin({ supabase }: { supabase: any }) {
             )}
           </View>
         )}
+        <Text style={{ marginTop: 20, fontSize: 11.5, lineHeight: 16, color: theme.muted, textAlign: 'center' }}>{getMedicalDisclaimer()}</Text>
       </ScrollView>
     </SafeAreaView>
   );

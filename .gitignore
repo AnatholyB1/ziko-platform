@@ -39,3 +39,29 @@ scripts/purge-test-accounts/exports/
 # (~128MB of images/ + videos/) — too large to commit, redundant with the
 # Supabase Storage delivery path Phase 3 uses.
 scripts/exercise-import/.dataset-cache/
+
+# Phase 3 auth-merge (supabase-portfolio-migration) — secrets and PII-bearing scratch, never commit
+scripts/auth-merge/.access-token
+scripts/auth-merge/.tmp-*
+scripts/auth-merge/exports/
+
+# Phase 4 data copy (supabase-portfolio-migration) — temp files, CA cert, remap scratch copies, never commit
+scripts/portfolio-migration/.tmp-*
+scripts/portfolio-migration/.ca/
+
+# Vercel Protection Bypass for Automation secret (06-12) - never commit
+scripts/portfolio-migration/.vercel-bypass
+
+# Phase 7 decommission (supabase-portfolio-migration) - backup archives and plaintext contain PII of 39 users, never commit
+ziko-backups/
+*.dump
+*.tar.gpg
+scripts/portfolio-migration/.decom-*
+.ziko-decom/
+
+# v1.20 UAT harness
+uat-evidence/
+.planning/.machine-lock
+scripts/uat/.env.uat
+backend/api/.env.uat
+.uat/

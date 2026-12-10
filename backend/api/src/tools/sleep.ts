@@ -8,12 +8,13 @@ export async function sleep_log(
   userId: string,
   userToken?: string,
 ): Promise<unknown> {
-  const { date, bedtime, wake_time, quality, notes } = params as {
-    date?: string;
+  const { date, bedtime, wake_time, quality, notes, awakenings } = params as {
+    date?: string; // jour du reveil (date locale du client, YYYY-MM-DD) ; defaut UTC = dette connue
     bedtime: string;
     wake_time: string;
     quality: number;
     notes?: string;
+    awakenings?: number;
   };
 
   if (!bedtime) throw new Error('bedtime is required (HH:MM)');
@@ -24,12 +25,15 @@ export async function sleep_log(
   const [bH, bM] = bedtime.split(':').map(Number);
   const [wH, wM] = wake_time.split(':').map(Number);
   let durationMin = (wH * 60 + wM) - (bH * 60 + bM);
-  if (durationMin < 0) durationMin += 24 * 60; // overnight
+  if (durationMin <= 0) durationMin += 24 * 60; // overnight
+  // Meme borne que la saisie mobile (SL-6) : une nuit de plus de 16 h est refusee.
+  if (durationMin > 16 * 60) throw new Error('Sleep duration cannot exceed 16 hours (check bedtime and wake_time)');
   const durationHours = parseFloat((durationMin / 60).toFixed(2));
+  const awake = Math.min(20, Math.max(0, Math.round(Number(awakenings ?? 0)) || 0));
 
   const db = clientForUser(userToken);
   const { data, error } = await db
-    .from('sleep_logs')
+    .from('ziko_sleep_logs')
     .upsert(
       {
         user_id: userId,
@@ -39,6 +43,8 @@ export async function sleep_log(
         duration_hours: durationHours,
         quality,
         notes: notes ?? null,
+        awakenings: awake,
+        source: 'manual',
       },
       { onConflict: 'user_id,date' },
     )
@@ -61,7 +67,7 @@ export async function sleep_get_history(
   since.setDate(since.getDate() - days);
 
   const { data, error } = await db
-    .from('sleep_logs')
+    .from('ziko_sleep_logs')
     .select('*')
     .eq('user_id', userId)
     .gte('date', since.toISOString().split('T')[0])
@@ -102,13 +108,13 @@ export async function sleep_get_recovery_score(
 
   const [sleepRes, workoutRes] = await Promise.all([
     db
-      .from('sleep_logs')
+      .from('ziko_sleep_logs')
       .select('duration_hours, quality')
       .eq('user_id', userId)
       .gte('date', since.toISOString().split('T')[0])
       .order('date', { ascending: false }),
     db
-      .from('workout_sessions')
+      .from('ziko_workout_sessions')
       .select('total_volume_kg')
       .eq('user_id', userId)
       .gte('started_at', since.toISOString())

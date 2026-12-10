@@ -47,15 +47,15 @@ export async function fetchWeightLossData(
 
   const [bodyweightResult, nutritionResult, setsResult] = await Promise.all([
     supabase
-      .from('body_measurements')
-      .select('measured_at, weight_kg')
+      .from('ziko_body_measurements')
+      .select('measured_at:date, weight_kg')
       .eq('user_id', clientId)
-      .gte('measured_at', cutoffStr)
+      .gte('date', cutoffStr)
       .not('weight_kg', 'is', null)
-      .order('measured_at', { ascending: true }),
+      .order('date', { ascending: true }),
 
     supabase
-      .from('nutrition_logs')
+      .from('ziko_nutrition_logs')
       .select('date, calories')
       .eq('user_id', clientId)
       .gte('date', cutoffDate)
@@ -63,7 +63,7 @@ export async function fetchWeightLossData(
       .order('date', { ascending: true }),
 
     supabase
-      .from('session_sets')
+      .from('ziko_session_sets')
       .select(`
         weight_kg,
         reps,

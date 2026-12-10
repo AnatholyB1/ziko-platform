@@ -78,7 +78,7 @@ function NotifSubScreen({ onBack, userId }: { onBack: () => void; userId: string
       try {
         const tzOffset = Math.round(-new Date().getTimezoneOffset() / 60);
         await supabase
-          .from('notification_preferences')
+          .from('ziko_notification_preferences')
           .upsert(
             {
               user_id: userId,
@@ -95,7 +95,7 @@ function NotifSubScreen({ onBack, userId }: { onBack: () => void; userId: string
             { onConflict: 'user_id', ignoreDuplicates: true }
           );
         const { data } = await supabase
-          .from('notification_preferences')
+          .from('ziko_notification_preferences')
           .select('push_enabled, coach_enabled, workout_enabled, gamification_enabled, health_enabled, system_enabled, quiet_hours_start, quiet_hours_end')
           .eq('user_id', userId)
           .single();
@@ -125,7 +125,7 @@ function NotifSubScreen({ onBack, userId }: { onBack: () => void; userId: string
     const tzOffset = Math.round(-new Date().getTimezoneOffset() / 60);
     saveRef.current = setTimeout(async () => {
       await supabase
-        .from('notification_preferences')
+        .from('ziko_notification_preferences')
         .upsert(
           {
             user_id: userId,
@@ -371,7 +371,7 @@ function AppearanceSubScreen({ onBack, userId }: { onBack: () => void; userId: s
 
   useEffect(() => {
     if (!userId) return;
-    supabase.from('user_profiles').select('units, language, region').eq('id', userId).single()
+    supabase.from('ziko_user_profiles').select('units, language, region').eq('id', userId).single()
       .then(({ data }) => {
         if (data) {
           setPrefs({
@@ -385,17 +385,17 @@ function AppearanceSubScreen({ onBack, userId }: { onBack: () => void; userId: s
 
   const handleLanguageSelect = async (id: 'fr' | 'en') => {
     setPrefs({ language: id });
-    await supabase.from('user_profiles').update({ language: id }).eq('id', userId);
+    await supabase.from('ziko_user_profiles').update({ language: id }).eq('id', userId);
   };
 
   const handleRegionSelect = async (id: string) => {
     setPrefs({ region: id });
-    await supabase.from('user_profiles').update({ region: id }).eq('id', userId);
+    await supabase.from('ziko_user_profiles').update({ region: id }).eq('id', userId);
   };
 
   const handleUnitSelect = async (id: 'metric' | 'imperial') => {
     setPrefs({ units: id });
-    await supabase.from('user_profiles').update({ units: id }).eq('id', userId);
+    await supabase.from('ziko_user_profiles').update({ units: id }).eq('id', userId);
   };
 
   const langLabel = LANGUAGES.find((l) => l.id === language)?.label ?? 'Français';
@@ -502,7 +502,7 @@ function IntegrationsSubScreen({ onBack }: { onBack: () => void }) {
     queryKey: ['integrations', userId],
     queryFn: async () => {
       const { data } = await supabase
-        .from('health_sync_log')
+        .from('ziko_health_sync_log')
         .select('platform, synced_at')
         .eq('user_id', userId!)
         .order('synced_at', { ascending: false });
@@ -617,12 +617,11 @@ export default function SettingsScreen() {
   const { t } = useTranslation();
   const role = profile?.role ?? 'client';
   const userId = user?.id ?? '';
-  const tier = (profile as any)?.subscription_tier ?? 'free';
 
   const { data: connectedCount = 0 } = useQuery({
     queryKey: ['integrations-count', userId],
     queryFn: async () => {
-      const { data } = await supabase.from('health_sync_log')
+      const { data } = await supabase.from('ziko_health_sync_log')
         .select('platform').eq('user_id', userId!);
       const seen = new Set((data ?? []).map((r: any) => r.platform));
       return seen.size;
@@ -723,14 +722,6 @@ export default function SettingsScreen() {
             <Text style={{ fontSize: 18, fontWeight: '700', color: theme.text }} numberOfLines={1}>{displayName}</Text>
             <Text style={{ fontSize: 12, color: theme.muted, marginTop: 2 }} numberOfLines={1}>{email}</Text>
           </View>
-          <View style={{
-            paddingVertical: 4, paddingHorizontal: 8, borderRadius: 999,
-            backgroundColor: tier === 'premium' ? '#FF5C1A' : 'rgba(28,26,23,0.12)',
-          }}>
-            <Text style={{ fontSize: 12, fontWeight: '700', color: tier === 'premium' ? '#fff' : theme.text, letterSpacing: 0.6, textTransform: 'uppercase' }}>
-              {tier === 'premium' ? 'PREMIUM' : 'FREE'}
-            </Text>
-          </View>
         </View>
 
         <STGroup title="Compte">
@@ -740,11 +731,8 @@ export default function SettingsScreen() {
           <STRow icon="trash-outline" tint="#E94B3C" label="Supprimer le compte" danger onPress={handleDeleteAccount} />
         </STGroup>
 
-        <STGroup title="Abonnement">
-          <STRow icon="sparkles-outline" tint="#FF5C1A" label="Plan actuel" right="Premium · 9,99€/mois" onPress={() => router.push('/(app)/paywall' as any)} />
-          <STRow icon="flash-outline" tint="#E8A33A" label="Crédits IA" right={credits ? `${credits.ai_credits} / ${credits.daily_cap}` : '—'} onPress={() => router.push('/(app)/ai')} />
-          <STRow icon="card-outline" tint="#1C1A17" label="Moyen de paiement" sub="Visa •• 4242" onPress={() => showAlert('Paiement', 'Gestion des paiements bientôt disponible.')} />
-          <STRow icon="receipt-outline" tint="#6B6963" label="Historique facturation" onPress={() => showAlert('Facturation', 'Historique bientôt disponible.')} />
+        <STGroup title="Coach IA">
+          <STRow icon="flash-outline" tint="#E8A33A" label="Crédits IA" right={credits && typeof credits.ai_credits === 'number' ? `${credits.ai_credits}${typeof credits.daily_cap === 'number' ? ` / ${credits.daily_cap}` : ''}` : '—'} onPress={() => router.push('/(app)/ai')} />
         </STGroup>
 
         <STGroup title="Préférences">

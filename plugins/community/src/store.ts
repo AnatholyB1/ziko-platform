@@ -1,4 +1,8 @@
 import { create } from 'zustand';
+import {
+  listFriendships, searchUsersWithStatus, sendFriendRequestRpc, runFriendWrite,
+  type FriendshipEntry, type FriendSearchResult, type SendOutcome, type FriendActionResult,
+} from '@ziko/plugin-sdk';
 
 // ── Types ────────────────────────────────────────────────
 
@@ -15,6 +19,10 @@ export interface FriendProfile {
   name: string | null;
   avatar_url: string | null;
   goal: string | null;
+  handle?: string | null;
+  level?: number | null;
+  /** id de la ligne ziko_friendships (retrait d'ami) quand connu */
+  friendship_id?: string | null;
 }
 
 export interface AppInvite {
@@ -209,6 +217,11 @@ export interface CommunityStats {
 interface CommunityState {
   friends: FriendProfile[];
   pendingRequests: Friendship[];
+  /** P21 : demandes recues / envoyees avec le profil minimal de l'autre partie (RPC ziko_list_friendships) */
+  receivedRequests: FriendshipEntry[];
+  sentRequests: FriendshipEntry[];
+  /** true quand la liste d'amis n'a pas pu etre chargee (affiche une erreur, pas un faux "aucun ami") */
+  friendsLoadFailed: boolean;
   conversations: Conversation[];
   activeMessages: Message[];
   activeConversationId: string | null;
@@ -230,6 +243,9 @@ interface CommunityState {
 export const useCommunityStore = create<CommunityState>()((set) => ({
   friends: [],
   pendingRequests: [],
+  receivedRequests: [],
+  sentRequests: [],
+  friendsLoadFailed: false,
   conversations: [],
   activeMessages: [],
   activeConversationId: null,
@@ -273,31 +289,45 @@ export async function loadCommunity(supabase: any) {
 
     const [friendshipsRes, conversationsRes, challengesRes, groupRes, invitesRes, statsRes, encourageRes] =
       await Promise.all([
-        supabase.from('friendships').select('*').or(`requester_id.eq.${userId},addressee_id.eq.${userId}`),
-        supabase.from('conversation_members').select('conversation_id').eq('user_id', userId),
-        supabase.from('challenges').select('*, challenge_participants(*), challenge_teams(*)').order('created_at', { ascending: false }).limit(20),
-        supabase.from('group_workouts').select('*, group_workout_participants(*)').order('created_at', { ascending: false }).limit(10),
-        supabase.from('app_invites').select('*').eq('inviter_id', userId),
-        supabase.from('community_user_stats').select('*').eq('user_id', userId).single(),
-        supabase.from('habit_encouragements').select('*').eq('receiver_id', userId).order('created_at', { ascending: false }).limit(20),
+        supabase.from('ziko_friendships').select('*').or(`requester_id.eq.${userId},addressee_id.eq.${userId}`),
+        supabase.from('ziko_conversation_members').select('conversation_id').eq('user_id', userId),
+        supabase.from('ziko_challenges').select('*, challenge_participants:ziko_challenge_participants(*), challenge_teams:ziko_challenge_teams(*)').order('created_at', { ascending: false }).limit(20),
+        supabase.from('ziko_group_workouts').select('*, group_workout_participants:ziko_group_workout_participants(*)').order('created_at', { ascending: false }).limit(10),
+        supabase.from('ziko_app_invites').select('*').eq('inviter_id', userId),
+        supabase.from('ziko_community_user_stats').select('*').eq('user_id', userId).single(),
+        supabase.from('ziko_habit_encouragements').select('*').eq('receiver_id', userId).order('created_at', { ascending: false }).limit(20),
       ]);
 
-    // Parse friends
-    const friendships: Friendship[] = friendshipsRes.data ?? [];
-    const accepted = friendships.filter((f) => f.status === 'accepted');
-    const pending = friendships.filter((f) => f.status === 'pending' && f.addressee_id === userId);
-
-    const friendIds = accepted.map((f) =>
-      f.requester_id === userId ? f.addressee_id : f.requester_id
-    );
-
+    // Parse friends : RPC d'abord (le profil d'un autre utilisateur n'est pas lisible via RLS)
     let friends: FriendProfile[] = [];
-    if (friendIds.length > 0) {
-      const { data: profiles } = await supabase
-        .from('user_profiles')
-        .select('id, name, avatar_url, goal')
-        .in('id', friendIds);
-      friends = profiles ?? [];
+    let pending: Friendship[] = [];
+    let receivedRequests: FriendshipEntry[] = [];
+    let sentRequests: FriendshipEntry[] = [];
+    let friendsLoadFailed = false;
+    try {
+      const entries = await listFriendships(supabase);
+      friends = entries
+        .filter((e) => e.status === 'accepted')
+        .map((e) => ({ id: e.other_id, name: e.name, avatar_url: e.avatar_url, goal: e.goal, handle: e.handle, level: e.level, friendship_id: e.friendship_id }));
+      receivedRequests = entries.filter((e) => e.status === 'pending' && e.direction === 'received');
+      sentRequests = entries.filter((e) => e.status === 'pending' && e.direction === 'sent');
+      pending = receivedRequests.map((e) => ({
+        id: e.friendship_id, requester_id: e.other_id, addressee_id: userId, status: 'pending' as const, created_at: e.created_at,
+      }));
+    } catch {
+      // Repli (RPC non deploye) : lecture directe, comme avant
+      const friendships: Friendship[] = friendshipsRes.data ?? [];
+      if (friendshipsRes.error) friendsLoadFailed = true;
+      const accepted = friendships.filter((f) => f.status === 'accepted');
+      pending = friendships.filter((f) => f.status === 'pending' && f.addressee_id === userId);
+      const friendIds = accepted.map((f) => (f.requester_id === userId ? f.addressee_id : f.requester_id));
+      if (friendIds.length > 0) {
+        const { data: profiles } = await supabase
+          .from('ziko_user_profiles')
+          .select('id, name, avatar_url, goal')
+          .in('id', friendIds);
+        friends = profiles ?? [];
+      }
     }
 
     // Load conversations with last message
@@ -305,8 +335,8 @@ export async function loadCommunity(supabase: any) {
     let conversations: Conversation[] = [];
     if (convIds.length > 0) {
       const { data: convs } = await supabase
-        .from('community_conversations')
-        .select('*, conversation_members(user_id, last_read_at)')
+        .from('ziko_community_conversations')
+        .select('*, conversation_members:ziko_conversation_members(user_id, last_read_at)')
         .in('id', convIds)
         .order('updated_at', { ascending: false });
       conversations = convs ?? [];
@@ -321,6 +351,9 @@ export async function loadCommunity(supabase: any) {
     store.setData({
       friends,
       pendingRequests: pending,
+      receivedRequests,
+      sentRequests,
+      friendsLoadFailed,
       conversations,
       challenges: allChallenges,
       activeChallenges,
@@ -336,25 +369,36 @@ export async function loadCommunity(supabase: any) {
 
 // ── Friends ─────────────────────────────────────────────
 
-export async function sendFriendRequest(supabase: any, addresseeId: string) {
-  const { data: { user } } = await supabase.auth.getUser();
-  if (!user) return;
-  await supabase.from('friendships').insert({
-    requester_id: user.id,
-    addressee_id: addresseeId,
-  });
+/**
+ * Envoie une demande d'ami (RPC atomique `ziko_send_friend_request`).
+ * Renvoie toujours un resultat : l'echec n'est plus avale (SOC-01/08), l'appelant affiche l'erreur
+ * et rollback l'etat optimiste.
+ */
+export async function sendFriendRequest(supabase: any, addresseeId: string): Promise<SendOutcome> {
+  return sendFriendRequestRpc(supabase, addresseeId);
 }
 
-export async function acceptFriendRequest(supabase: any, friendshipId: string) {
-  await supabase.from('friendships').update({ status: 'accepted' }).eq('id', friendshipId);
+/** Seul le destinataire peut accepter (RLS 20261201210100). */
+export type { FriendActionResult };
+
+export async function acceptFriendRequest(supabase: any, friendshipId: string): Promise<FriendActionResult> {
+  return runFriendWrite(
+    supabase.from('ziko_friendships').update({ status: 'accepted' }).eq('id', friendshipId).select('id'),
+    true,
+  );
 }
 
-export async function declineFriendRequest(supabase: any, friendshipId: string) {
-  await supabase.from('friendships').delete().eq('id', friendshipId);
+/** Refuser (destinataire), annuler (demandeur) : DELETE ouvert aux deux parties. */
+export async function declineFriendRequest(supabase: any, friendshipId: string): Promise<FriendActionResult> {
+  return runFriendWrite(supabase.from('ziko_friendships').delete().eq('id', friendshipId).select('id'), false);
 }
 
-export async function removeFriend(supabase: any, friendshipId: string) {
-  await supabase.from('friendships').delete().eq('id', friendshipId);
+export async function cancelFriendRequest(supabase: any, friendshipId: string): Promise<FriendActionResult> {
+  return declineFriendRequest(supabase, friendshipId);
+}
+
+export async function removeFriend(supabase: any, friendshipId: string): Promise<FriendActionResult> {
+  return runFriendWrite(supabase.from('ziko_friendships').delete().eq('id', friendshipId).select('id'), false);
 }
 
 // ── Chat ────────────────────────────────────────────────
@@ -365,7 +409,7 @@ export async function getOrCreateDMConversation(supabase: any, friendId: string)
 
   // Check if a DM already exists between these two users
   const { data: myConvs } = await supabase
-    .from('conversation_members')
+    .from('ziko_conversation_members')
     .select('conversation_id')
     .eq('user_id', user.id);
 
@@ -373,7 +417,7 @@ export async function getOrCreateDMConversation(supabase: any, friendId: string)
 
   if (myConvIds.length > 0) {
     const { data: shared } = await supabase
-      .from('conversation_members')
+      .from('ziko_conversation_members')
       .select('conversation_id')
       .eq('user_id', friendId)
       .in('conversation_id', myConvIds);
@@ -381,7 +425,7 @@ export async function getOrCreateDMConversation(supabase: any, friendId: string)
     if (shared && shared.length > 0) {
       // Check if it's a direct conversation
       const { data: conv } = await supabase
-        .from('community_conversations')
+        .from('ziko_community_conversations')
         .select('*')
         .eq('id', shared[0].conversation_id)
         .eq('type', 'direct')
@@ -392,12 +436,12 @@ export async function getOrCreateDMConversation(supabase: any, friendId: string)
 
   // Create new DM
   const { data: newConv } = await supabase
-    .from('community_conversations')
+    .from('ziko_community_conversations')
     .insert({ type: 'direct', created_by: user.id })
     .select()
     .single();
 
-  await supabase.from('conversation_members').insert([
+  await supabase.from('ziko_conversation_members').insert([
     { conversation_id: newConv.id, user_id: user.id },
     { conversation_id: newConv.id, user_id: friendId },
   ]);
@@ -407,7 +451,7 @@ export async function getOrCreateDMConversation(supabase: any, friendId: string)
 
 export async function loadMessages(supabase: any, conversationId: string, limit = 50) {
   const { data } = await supabase
-    .from('community_messages')
+    .from('ziko_community_messages')
     .select('*')
     .eq('conversation_id', conversationId)
     .order('created_at', { ascending: true })
@@ -430,7 +474,7 @@ export async function sendMessage(
   if (!user) return;
 
   const { data: msg } = await supabase
-    .from('community_messages')
+    .from('ziko_community_messages')
     .insert({
       conversation_id: conversationId,
       sender_id: user.id,
@@ -443,7 +487,7 @@ export async function sendMessage(
 
   // Update conversation timestamp
   await supabase
-    .from('community_conversations')
+    .from('ziko_community_conversations')
     .update({ updated_at: new Date().toISOString() })
     .eq('id', conversationId);
 
@@ -470,7 +514,7 @@ export async function sendScreenReaction(
   const { data: { user } } = await supabase.auth.getUser();
   if (!user) return;
 
-  await supabase.from('screen_reactions').insert({
+  await supabase.from('ziko_screen_reactions').insert({
     sender_id: user.id,
     receiver_id: receiverId,
     type,
@@ -485,7 +529,7 @@ export async function loadScreenReactions(supabase: any) {
   if (!user) return;
 
   const { data } = await supabase
-    .from('screen_reactions')
+    .from('ziko_screen_reactions')
     .select('*')
     .eq('receiver_id', user.id)
     .eq('seen', false)
@@ -495,7 +539,7 @@ export async function loadScreenReactions(supabase: any) {
 }
 
 export async function markReactionSeen(supabase: any, reactionId: string) {
-  await supabase.from('screen_reactions').update({ seen: true }).eq('id', reactionId);
+  await supabase.from('ziko_screen_reactions').update({ seen: true }).eq('id', reactionId);
 }
 
 // ── Shared Programs ─────────────────────────────────────
@@ -509,7 +553,7 @@ export async function shareProgram(
   const { data: { user } } = await supabase.auth.getUser();
   if (!user) return;
 
-  await supabase.from('shared_programs').insert({
+  await supabase.from('ziko_shared_programs').insert({
     sender_id: user.id,
     receiver_id: receiverId,
     program_id: programId,
@@ -529,7 +573,7 @@ export async function createGroupWorkout(
   if (!user) return null;
 
   const { data: gw } = await supabase
-    .from('group_workouts')
+    .from('ziko_group_workouts')
     .insert({
       creator_id: user.id,
       title: data.title,
@@ -543,7 +587,7 @@ export async function createGroupWorkout(
 
   if (gw) {
     // Creator auto-joins
-    await supabase.from('group_workout_participants').insert({
+    await supabase.from('ziko_group_workout_participants').insert({
       group_workout_id: gw.id,
       user_id: user.id,
       status: 'joined',
@@ -557,7 +601,7 @@ export async function joinGroupWorkout(supabase: any, groupWorkoutId: string) {
   const { data: { user } } = await supabase.auth.getUser();
   if (!user) return;
 
-  await supabase.from('group_workout_participants').insert({
+  await supabase.from('ziko_group_workout_participants').insert({
     group_workout_id: groupWorkoutId,
     user_id: user.id,
     status: 'joined',
@@ -585,7 +629,7 @@ export async function createChallenge(
   if (!user) return null;
 
   const { data: challenge } = await supabase
-    .from('challenges')
+    .from('ziko_challenges')
     .insert({
       creator_id: user.id,
       title: data.title,
@@ -605,7 +649,7 @@ export async function createChallenge(
   // Create teams if team challenge
   if (data.type === 'team' && data.teams) {
     for (const team of data.teams) {
-      await supabase.from('challenge_teams').insert({
+      await supabase.from('ziko_challenge_teams').insert({
         challenge_id: challenge.id,
         name: team.name,
         emoji: team.emoji ?? '⚔️',
@@ -614,7 +658,7 @@ export async function createChallenge(
   }
 
   // Creator auto-joins
-  await supabase.from('challenge_participants').insert({
+  await supabase.from('ziko_challenge_participants').insert({
     challenge_id: challenge.id,
     user_id: user.id,
     status: 'joined',
@@ -627,7 +671,7 @@ export async function createChallenge(
       user_id: uid,
       status: 'invited',
     }));
-    await supabase.from('challenge_participants').insert(invites);
+    await supabase.from('ziko_challenge_participants').insert(invites);
   }
 
   return challenge;
@@ -637,7 +681,7 @@ export async function joinChallenge(supabase: any, challengeId: string, teamId?:
   const { data: { user } } = await supabase.auth.getUser();
   if (!user) return;
 
-  await supabase.from('challenge_participants').upsert({
+  await supabase.from('ziko_challenge_participants').upsert({
     challenge_id: challengeId,
     user_id: user.id,
     team_id: teamId ?? null,
@@ -650,7 +694,7 @@ export async function updateChallengeScore(supabase: any, challengeId: string, s
   if (!user) return;
 
   await supabase
-    .from('challenge_participants')
+    .from('ziko_challenge_participants')
     .update({ score })
     .eq('challenge_id', challengeId)
     .eq('user_id', user.id);
@@ -662,7 +706,7 @@ export async function sendXpGift(supabase: any, receiverId: string, amount: numb
   const { data: { user } } = await supabase.auth.getUser();
   if (!user) return;
 
-  const { data, error } = await supabase.rpc('send_xp_gift', {
+  const { data, error } = await supabase.rpc('ziko_send_xp_gift', {
     p_sender_id: user.id,
     p_receiver_id: receiverId,
     p_amount: amount,
@@ -677,7 +721,7 @@ export async function sendCoinGift(supabase: any, receiverId: string, amount: nu
   const { data: { user } } = await supabase.auth.getUser();
   if (!user) return;
 
-  const { data, error } = await supabase.rpc('send_coin_gift', {
+  const { data, error } = await supabase.rpc('ziko_send_coin_gift', {
     p_sender_id: user.id,
     p_receiver_id: receiverId,
     p_amount: amount,
@@ -700,7 +744,7 @@ export async function sendEncouragement(
   const { data: { user } } = await supabase.auth.getUser();
   if (!user) return;
 
-  await supabase.from('habit_encouragements').insert({
+  await supabase.from('ziko_habit_encouragements').insert({
     sender_id: user.id,
     receiver_id: receiverId,
     habit_id: habitId ?? null,
@@ -719,7 +763,7 @@ export async function createInvite(supabase: any): Promise<string> {
   if (!user) throw new Error('Not authenticated');
 
   const code = generateInviteCode();
-  await supabase.from('app_invites').insert({
+  await supabase.from('ziko_app_invites').insert({
     inviter_id: user.id,
     invite_code: code,
   });
@@ -731,7 +775,7 @@ export async function createInvite(supabase: any): Promise<string> {
 // ── Stats helper ────────────────────────────────────────
 
 async function incrementStat(supabase: any, userId: string, field: string, amount = 1) {
-  await supabase.rpc('increment_community_stat', {
+  await supabase.rpc('ziko_increment_community_stat', {
     p_user_id: userId,
     p_field: field,
     p_amount: amount,
@@ -741,45 +785,11 @@ async function incrementStat(supabase: any, userId: string, field: string, amoun
 // ── Search users (for adding friends) ───────
 
 /**
- * Normalises a string for accent-insensitive client-side comparison.
- * Fallback when the unaccent RPC is unavailable.
+ * Recherche d'utilisateurs avec l'etat de relation calcule cote serveur (RPC
+ * `ziko_search_users_with_status`, accent-insensible, 2 caracteres minimum). Lance en cas d'erreur.
  */
-function normaliseForSearch(s: string): string {
-  return s
-    .normalize('NFD')
-    .replace(/[\u0300-\u036f]/g, '')
-    .toLowerCase();
-}
-
-export async function searchUsers(supabase: any, query: string): Promise<FriendProfile[]> {
-  const { data: { user } } = await supabase.auth.getUser();
-  if (!user) return [];
-
-  // Primary: accent-insensitive RPC (migration 064_unaccent_user_search)
-  const { data: rpcData, error: rpcError } = await supabase.rpc('search_users_fuzzy', {
-    search_query: query.trim(),
-    calling_user_id: user.id,
-    result_limit: 20,
-  });
-
-  if (!rpcError && rpcData) {
-    return rpcData as FriendProfile[];
-  }
-
-  // Fallback: ilike (case-insensitive) + client-side accent normalisation
-  const { data } = await supabase
-    .from('user_profiles')
-    .select('id, name, avatar_url, goal')
-    .neq('id', user.id)
-    .ilike('name', `%${query}%`)
-    .limit(60);
-
-  if (!data) return [];
-
-  const normQuery = normaliseForSearch(query.trim());
-  return (data as FriendProfile[])
-    .filter((u) => u.name && normaliseForSearch(u.name).includes(normQuery))
-    .slice(0, 20);
+export async function searchUsers(supabase: any, query: string): Promise<FriendSearchResult[]> {
+  return searchUsersWithStatus(supabase, query, 20);
 }
 
 // ── Feed ─────────────────────────────────────────────────────
@@ -789,7 +799,7 @@ export async function loadFeed(supabase: any, limit = 30) {
   if (!user) return;
 
   const { data: rows } = await supabase
-    .from('community_posts')
+    .from('ziko_community_posts')
     .select('*')
     .order('created_at', { ascending: false })
     .limit(limit);
@@ -801,7 +811,7 @@ export async function loadFeed(supabase: any, limit = 30) {
 
   const userIds = [...new Set<string>(rows.map((r: any) => r.user_id))];
   const { data: profiles } = await supabase
-    .from('user_profiles')
+    .from('ziko_user_profiles')
     .select('id, name, avatar_url')
     .in('id', userIds);
   const profileMap = new Map<string, { name: string | null; avatar_url: string | null }>(
@@ -810,7 +820,7 @@ export async function loadFeed(supabase: any, limit = 30) {
 
   const postIds = rows.map((r: any) => r.id);
   const { data: myLikes } = await supabase
-    .from('post_likes')
+    .from('ziko_post_likes')
     .select('post_id')
     .eq('user_id', user.id)
     .in('post_id', postIds);
@@ -833,7 +843,7 @@ export async function loadFeed(supabase: any, limit = 30) {
 export async function createPost(supabase: any, content: string) {
   const { data: { user } } = await supabase.auth.getUser();
   if (!user) return;
-  await supabase.from('community_posts').insert({ user_id: user.id, content });
+  await supabase.from('ziko_community_posts').insert({ user_id: user.id, content });
   await loadFeed(supabase);
 }
 
@@ -841,7 +851,7 @@ export async function likePost(supabase: any, postId: string) {
   const { data: { user } } = await supabase.auth.getUser();
   if (!user) return;
 
-  await supabase.from('post_likes').insert({ post_id: postId, user_id: user.id });
+  await supabase.from('ziko_post_likes').insert({ post_id: postId, user_id: user.id });
 
   const store = useCommunityStore.getState();
   store.setData({
@@ -855,7 +865,7 @@ export async function unlikePost(supabase: any, postId: string) {
   const { data: { user } } = await supabase.auth.getUser();
   if (!user) return;
 
-  await supabase.from('post_likes').delete().eq('post_id', postId).eq('user_id', user.id);
+  await supabase.from('ziko_post_likes').delete().eq('post_id', postId).eq('user_id', user.id);
 
   const store = useCommunityStore.getState();
   store.setData({
@@ -867,7 +877,7 @@ export async function unlikePost(supabase: any, postId: string) {
 
 export async function loadComments(supabase: any, postId: string): Promise<PostComment[]> {
   const { data: rows } = await supabase
-    .from('post_comments')
+    .from('ziko_post_comments')
     .select('*')
     .eq('post_id', postId)
     .order('created_at', { ascending: true });
@@ -876,7 +886,7 @@ export async function loadComments(supabase: any, postId: string): Promise<PostC
 
   const userIds = [...new Set<string>(rows.map((r: any) => r.user_id))];
   const { data: profiles } = await supabase
-    .from('user_profiles')
+    .from('ziko_user_profiles')
     .select('id, name')
     .in('id', userIds);
   const profileMap = new Map<string, { name: string | null }>(
@@ -896,5 +906,5 @@ export async function loadComments(supabase: any, postId: string): Promise<PostC
 export async function addComment(supabase: any, postId: string, content: string) {
   const { data: { user } } = await supabase.auth.getUser();
   if (!user) return;
-  await supabase.from('post_comments').insert({ post_id: postId, user_id: user.id, content });
+  await supabase.from('ziko_post_comments').insert({ post_id: postId, user_id: user.id, content });
 }

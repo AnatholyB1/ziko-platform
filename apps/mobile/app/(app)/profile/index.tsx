@@ -5,12 +5,13 @@ import {
 import { router } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { useThemeStore, showAlert } from '@ziko/plugin-sdk';
+import { useThemeStore, showAlert, STORAGE_BUCKETS, formatDateFr, goalLabel } from '@ziko/plugin-sdk';
 import * as ImagePicker from 'expo-image-picker';
 import { ProfileHero, PRStatCard } from '@ziko/ui';
 import { useAuthStore } from '../../../src/stores/authStore';
 import { supabase } from '../../../src/lib/supabase';
 import { useUnits } from '../../../src/hooks/useUnits';
+import { displayStreak } from '@ziko/plugin-gamification/streak';
 
 // ── Badge type ───────────────────────────────────────────────────
 type BadgeItem = {
@@ -211,12 +212,12 @@ function PRProgressTab({
       formData.append('file', { uri, name: `${Date.now()}.jpg`, type: 'image/jpeg' } as any);
       const fileName = `${userId}/${Date.now()}.jpg`;
       const { error: uploadError } = await supabase.storage
-        .from('profile-photos')
+        .from(STORAGE_BUCKETS.profilePhotos)
         .upload(fileName, formData, { contentType: 'multipart/form-data', upsert: false });
       if (uploadError) throw uploadError;
-      const { data: urlData } = supabase.storage.from('profile-photos').getPublicUrl(fileName);
+      const { data: urlData } = supabase.storage.from(STORAGE_BUCKETS.profilePhotos).getPublicUrl(fileName);
       const photoUrl = urlData.publicUrl;
-      const { error: insertError } = await supabase.from('body_measurements').insert({
+      const { error: insertError } = await supabase.from('ziko_body_measurements').insert({
         user_id: userId,
         photo_url: photoUrl,
         date: new Date().toISOString().split('T')[0],
@@ -248,12 +249,12 @@ function PRProgressTab({
           style: 'destructive',
           onPress: async () => {
             // Extraire le path du storage depuis l'URL publique
-            // URL format: .../storage/v1/object/public/profile-photos/{userId}/{timestamp}.jpg
-            const urlParts = photoUrl.split('/profile-photos/');
+            // URL format: .../storage/v1/object/public/ziko-profile-photos/{userId}/{timestamp}.jpg
+            const urlParts = photoUrl.split('/ziko-profile-photos/');
             if (urlParts.length > 1) {
-              await supabase.storage.from('profile-photos').remove([urlParts[1]]);
+              await supabase.storage.from(STORAGE_BUCKETS.profilePhotos).remove([urlParts[1]]);
             }
-            await supabase.from('body_measurements').delete().eq('id', id);
+            await supabase.from('ziko_body_measurements').delete().eq('id', id);
             queryClient.invalidateQueries({ queryKey: ['measurements', userId] });
           },
         },
@@ -456,7 +457,7 @@ function PRBadgesTab({ badges }: { badges: BadgeItem[] }) {
                 }}
               >
                 {b.earned_at
-                  ? new Date(b.earned_at).toLocaleDateString('fr-FR', { month: 'short', year: '2-digit' }).toUpperCase()
+                  ? formatDateFr(new Date(b.earned_at), { month: 'short', year: '2-digit' }).toUpperCase()
                   : ''}
               </Text>
             </View>
@@ -536,7 +537,8 @@ export default function ProfileScreen() {
 
   // ── TanStack Query: profile data (extended to include streak + prs) ─
   const { data, isLoading } = useQuery({
-    queryKey: ['profile', userId],
+    // Clé distincte de useProfile() (['profile', userId]) : forme de données différente
+    queryKey: ['profile-screen', userId],
     queryFn: async () => {
       const sixtyDaysAgo = new Date();
       sixtyDaysAgo.setDate(sixtyDaysAgo.getDate() - 60);
@@ -545,38 +547,43 @@ export default function ProfileScreen() {
 
       const [profileRes, sessionsRes, followersRes, followingRes, habitLogsRes, prCountRes, prRowsRes] = await Promise.all([
         supabase
-          .from('user_profiles')
+          .from('ziko_user_profiles')
           .select('name, goal, avatar_color, avatar_url, bio, handle')
           .eq('id', userId!)
           .single(),
         supabase
-          .from('workout_sessions')
+          .from('ziko_workout_sessions')
           .select('id, started_at')
           .eq('user_id', userId!),
         supabase
-          .from('friendships')
+          .from('ziko_friendships')
           .select('id', { count: 'exact', head: true })
-          .eq('friend_id', userId!),
+          .eq('addressee_id', userId!)
+          .eq('status', 'accepted'),
         supabase
-          .from('friendships')
+          .from('ziko_friendships')
           .select('id', { count: 'exact', head: true })
-          .eq('user_id', userId!),
+          .eq('requester_id', userId!)
+          .eq('status', 'accepted'),
         supabase
-          .from('habit_logs')
+          .from('ziko_habit_logs')
           .select('date')
           .eq('user_id', userId!)
-          .eq('completed', true)
+          .gt('value', 0)
           .gte('date', sixtyDaysAgoStr)
           .order('date', { ascending: false }),
+        // ziko_session_sets has no user_id / is_pr: filter through the owning session.
+        // Personal records = best weight per exercise (computed below), not a stored flag.
         supabase
-          .from('session_sets')
-          .select('id', { count: 'exact', head: true })
-          .eq('user_id', userId!)
-          .eq('is_pr', true),
+          .from('ziko_session_sets')
+          .select('id, ziko_workout_sessions!inner(user_id)', { count: 'exact', head: true })
+          .eq('ziko_workout_sessions.user_id', userId!)
+          .gt('weight_kg', 0),
         supabase
-          .from('session_sets')
-          .select('exercise_id, weight_kg, performed_at, exercises(name)')
-          .eq('user_id', userId!)
+          .from('ziko_session_sets')
+          .select('exercise_id, weight_kg, completed_at, created_at, exercises:ziko_exercises(name), ziko_workout_sessions!inner(user_id)')
+          .eq('ziko_workout_sessions.user_id', userId!)
+          .gt('weight_kg', 0)
           .order('weight_kg', { ascending: false }),
       ]);
 
@@ -591,27 +598,21 @@ export default function ProfileScreen() {
         return weekStrs.size;
       })();
 
-      // Streak: consecutive days backward from today using habit_logs
-      const streak = (() => {
-        const logDates = (habitLogsRes.data ?? []).map((l: any) => l.date as string);
-        const uniqueDates = [...new Set(logDates)].sort().reverse();
-        let count = 0;
-        let current = today;
-        for (const d of uniqueDates) {
-          if (d === current) {
-            count++;
-            const prev = new Date(current);
-            prev.setDate(prev.getDate() - 1);
-            current = prev.toISOString().split('T')[0];
-          } else {
-            break;
-          }
-        }
-        return count;
+      // Serie : meme source que l'accueil et Recompenses (ziko_user_gamification, displayStreak) - UAT run 9, defaut 4
+      const streak = await (async () => {
+        const { data: g } = await supabase
+          .from('ziko_user_gamification')
+          .select('current_streak, last_activity_date')
+          .eq('user_id', userId!)
+          .maybeSingle();
+        return displayStreak(g);
       })();
 
-      // PRs: count from session_sets is_pr=true (fallback: 0 if column doesn't exist)
-      const prs = prCountRes.error ? 0 : (prCountRes.count ?? 0);
+      // PRs: number of exercises with a recorded best weight (no stored is_pr flag in the schema)
+      const prs = (() => {
+        if (prRowsRes.error) return 0;
+        return new Set((prRowsRes.data ?? []).map((r: any) => r.exercise_id)).size;
+      })();
 
       // PR rows: top 3 distinct exercises by max weight
       const prRows = (() => {
@@ -621,8 +622,9 @@ export default function ProfileScreen() {
           const exerciseId = row.exercise_id;
           const exerciseName = row.exercises?.name ?? exerciseId ?? 'Exercice';
           const weight = row.weight_kg ?? 0;
-          const date = row.performed_at
-            ? new Date(row.performed_at).toLocaleDateString('fr-FR', { month: 'short', day: 'numeric' })
+          const performedAt = row.completed_at ?? row.created_at;
+          const date = performedAt
+            ? formatDateFr(new Date(performedAt), { month: 'short', day: 'numeric' })
             : '';
           if (!exerciseMap.has(exerciseId) || exerciseMap.get(exerciseId)!.weight < weight) {
             exerciseMap.set(exerciseId, { exercise: exerciseName, weight, date });
@@ -651,7 +653,7 @@ export default function ProfileScreen() {
     queryKey: ['measurements', userId],
     queryFn: async () => {
       const { data: mdata } = await supabase
-        .from('body_measurements')
+        .from('ziko_body_measurements')
         .select('id, photo_url, created_at, weight_kg')
         .eq('user_id', userId!)
         .not('photo_url', 'is', null)
@@ -668,8 +670,8 @@ export default function ProfileScreen() {
     queryKey: ['badges', userId],
     queryFn: async () => {
       const [allBadgesRes, earnedRes] = await Promise.all([
-        supabase.from('badge_definitions').select('slug, name, icon, tier'),
-        supabase.from('user_badges').select('badge_slug, earned_at').eq('user_id', userId!),
+        supabase.from('ziko_badge_definitions').select('slug, name, icon, tier'),
+        supabase.from('ziko_user_badges').select('badge_slug, earned_at').eq('user_id', userId!),
       ]);
       if (allBadgesRes.error || !allBadgesRes.data) return [];
       const earnedSlugs = new Set<string>((earnedRes.data ?? []).map((e) => e.badge_slug));
@@ -699,7 +701,7 @@ export default function ProfileScreen() {
   useEffect(() => {
     if (userId && sessionCount !== undefined) {
       supabase
-        .rpc('check_and_award_badges', { p_user_id: userId })
+        .rpc('ziko_check_and_award_badges', { p_user_id: userId })
         .then(() => queryClient.invalidateQueries({ queryKey: ['badges', userId] }));
     }
   }, [sessionCount, userId]);
@@ -928,7 +930,7 @@ export default function ProfileScreen() {
               <Text
                 style={{ fontSize: 12, fontWeight: '700', color: colors.text, marginTop: 1 }}
               >
-                {data?.profile?.goal ?? 'Ajoute ton objectif'}
+                {goalLabel(data?.profile?.goal, 'Ajoute ton objectif')}
               </Text>
             </View>
           </View>
@@ -989,7 +991,7 @@ export default function ProfileScreen() {
 
             <View style={{ flex: 1, alignItems: 'center' }}>
               <Text style={{ fontSize: 18, fontWeight: '700', color: colors.text }}>
-                {fmtN(data?.stats.weeks ?? 0)}
+                {fmtN(data?.stats?.weeks ?? 0)}
               </Text>
               <Text
                 style={{
@@ -1054,7 +1056,7 @@ export default function ProfileScreen() {
 
         {/* Tab content */}
         <View style={{ paddingHorizontal: 16, paddingTop: 12, paddingBottom: 100 }}>
-          {(data?.stats.sessions ?? 0) === 0 ? (
+          {(data?.stats?.sessions ?? 0) === 0 ? (
             /* Empty state */
             <View
               style={{
@@ -1092,7 +1094,7 @@ export default function ProfileScreen() {
               <TouchableOpacity
                 onPress={() => {
                   try {
-                    router.push('/(app)/(workout)/session' as any);
+                    router.push('/(app)/workout');
                   } catch {
                     showAlert('Navigation', 'Lance une séance depuis le menu principal.');
                   }

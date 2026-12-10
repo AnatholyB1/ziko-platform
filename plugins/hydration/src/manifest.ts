@@ -2,6 +2,8 @@ import type { PluginManifest } from '@ziko/plugin-sdk';
 
 const hydrationManifest: PluginManifest = {
   id: 'hydration',
+  /** Progressive unlock: athlete level required (1-5). */
+  minLevel: 1,
   name: 'Hydratation',
   version: '1.0.0',
   description:
@@ -31,9 +33,9 @@ const hydrationManifest: PluginManifest = {
       parameters: {
         type: 'object',
         properties: {
-          amount_ml: { type: 'integer', description: 'Amount in milliliters (e.g. 250 for a glass)' },
+          amount_ml: { type: 'integer', description: 'Amount in milliliters (e.g. 250 for a glass). Omit to use the user\'s default glass size.' },
         },
-        required: ['amount_ml'],
+        required: [],
       },
     },
     {

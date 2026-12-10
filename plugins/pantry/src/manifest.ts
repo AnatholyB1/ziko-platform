@@ -2,7 +2,9 @@ import type { PluginManifest } from '@ziko/plugin-sdk';
 
 const pantryManifest: PluginManifest = {
   id: 'pantry',
-  name: 'Garde-Manger',
+  /** Progressive unlock: athlete level required (1-5). */
+  minLevel: 2,
+  name: 'Garde-manger',
   version: '1.0.0',
   description:
     'Inventaire intelligent de votre cuisine : suivez vos stocks, dates d\'expiration, et recevez des suggestions de recettes IA basées sur ce que vous avez.',

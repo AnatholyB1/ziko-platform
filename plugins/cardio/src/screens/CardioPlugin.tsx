@@ -9,7 +9,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import { useRouter } from 'expo-router';
 import { useQuery } from '@tanstack/react-query';
-import { useThemeStore } from '@ziko/plugin-sdk';
+import { useThemeStore, formatDateFr } from '@ziko/plugin-sdk';
 import { SubTabs, AISuggestion, PluginHeader } from '@ziko/ui';
 
 // ─── Constants ────────────────────────────────────────────────────────────────
@@ -69,7 +69,7 @@ function getRelativeDate(dateStr: string): string {
 
   if (entryDateStr === todayStr) return "Auj.";
   if (entryDateStr === yesterdayStr) return 'Hier';
-  return date.toLocaleDateString('fr-FR', { weekday: 'short', day: 'numeric' });
+  return formatDateFr(date, { weekday: 'short', day: 'numeric' });
 }
 
 function getActivityIcon(type: string): keyof typeof Ionicons.glyphMap {
@@ -161,7 +161,7 @@ export default function CardioPlugin({ supabase }: { supabase: any }) {
     queryFn: async () => {
       if (!userId) return [];
       const { data, error } = await supabase
-        .from('cardio_sessions')
+        .from('ziko_cardio_sessions')
         .select('*')
         .eq('user_id', userId)
         .order('created_at', { ascending: false })
@@ -182,7 +182,7 @@ export default function CardioPlugin({ supabase }: { supabase: any }) {
     queryFn: async () => {
       if (!userId) return [];
       const { data, error } = await supabase
-        .from('cardio_sessions')
+        .from('ziko_cardio_sessions')
         .select('*')
         .eq('user_id', userId)
         .gte('created_at', sevenDaysAgo.toISOString());
@@ -199,7 +199,7 @@ export default function CardioPlugin({ supabase }: { supabase: any }) {
     queryFn: async () => {
       if (!userId) return [];
       const { data, error } = await supabase
-        .from('sleep_logs')
+        .from('ziko_sleep_logs')
         .select('quality')
         .eq('user_id', userId)
         .order('date', { ascending: false })
@@ -217,7 +217,7 @@ export default function CardioPlugin({ supabase }: { supabase: any }) {
     queryFn: async () => {
       if (!userId) return [];
       const { data, error } = await supabase
-        .from('cardio_sessions')
+        .from('ziko_cardio_sessions')
         .select('distance_km, duration_min, created_at')
         .eq('user_id', userId)
         .gte('created_at', sevenDaysAgo.toISOString());

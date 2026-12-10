@@ -2,6 +2,8 @@ import type { PluginManifest } from '@ziko/plugin-sdk';
 
 const stretchingManifest: PluginManifest = {
   id: 'stretching',
+  /** Progressive unlock: athlete level required (1-5). */
+  minLevel: 1,
   name: 'Stretching & Mobilité',
   version: '1.0.0',
   description:
@@ -101,9 +103,9 @@ You can recommend stretching routines based on the user's recent workouts. When 
       showInTabBar: false,
     },
     {
-      path: '/(plugins)/stretching/manager',
-      title: 'Mes routines',
-      icon: 'list-outline',
+      path: '/(plugins)/stretching/exercise',
+      title: 'Nouvel exercice',
+      icon: 'add-circle-outline',
       showInTabBar: false,
     },
   ],

@@ -1,7 +1,54 @@
-import { Stack } from 'expo-router';
+import { useEffect } from 'react';
+import { Stack, router, useSegments } from 'expo-router';
+import {
+  PLUGIN_LEVEL_MAP,
+  getPluginIdFromSegments,
+  isPluginRouteLocked,
+  showAlert,
+  useTranslation,
+} from '@ziko/plugin-sdk';
+import { useAuthStore } from '../../../src/stores/authStore';
+import ErrorBoundary from '../../../src/components/ErrorBoundary';
 
+// Shared guard for every plugin route (D-05): a deep link / push notification to
+// a plugin the athlete has not unlocked yet is redirected home with an alert.
+// Level-1 plugins are never blocked, even before the level has been read.
 export default function PluginsLayout() {
+  const segments = useSegments();
+  const { t } = useTranslation();
+  const effectiveLevel = useAuthStore((s) => s.effectiveLevel);
+  const levelLoaded = useAuthStore((s) => s.levelLoaded);
+
+  const pluginId = getPluginIdFromSegments(segments);
+  const info = pluginId ? PLUGIN_LEVEL_MAP[pluginId] : undefined;
+  const isLocked = isPluginRouteLocked(segments, effectiveLevel);
+  // Gated plugin whose level is not known yet: hold rendering instead of flashing it.
+  const isPending = !levelLoaded && !!info && !info.mandatory && info.minLevel > 1;
+
+  useEffect(() => {
+    if (!levelLoaded || !isLocked || !info) return;
+    router.replace('/(app)/');
+    showAlert(
+      t('plugins.locked.deepLinkTitle'),
+      t('plugins.locked.deepLinkMessage', {
+        name: info.name,
+        level: info.minLevel,
+        current: effectiveLevel,
+      }),
+    );
+  }, [levelLoaded, isLocked, pluginId]);
+
+  if (isPending || (levelLoaded && isLocked)) return null;
+
+  // Shared render-error guard for all plugin modules (HABT-02): a crashing screen shows
+  // an error screen whose back button returns home, never a blank blocking screen.
   return (
+    <ErrorBoundary
+      pluginId={pluginId}
+      moduleName={info?.name}
+      resetKey={segments.join('/')}
+      onBack={() => router.replace('/(app)/')}
+    >
     <Stack screenOptions={{ headerShown: false }}>
       <Stack.Screen name="nutrition/dashboard" />
       <Stack.Screen name="nutrition/log" />
@@ -24,6 +71,8 @@ export default function PluginsLayout() {
       <Stack.Screen name="community/invite" />
       <Stack.Screen name="stretching/dashboard" />
       <Stack.Screen name="stretching/session" />
+      <Stack.Screen name="stretching/editor" />
+      <Stack.Screen name="stretching/exercise" />
       <Stack.Screen name="sleep/dashboard" />
       <Stack.Screen name="sleep/log" />
       <Stack.Screen name="measurements/dashboard" />
@@ -46,5 +95,6 @@ export default function PluginsLayout() {
       <Stack.Screen name="supplements/detail" />
       <Stack.Screen name="supplements/compare" />
     </Stack>
+    </ErrorBoundary>
   );
 }

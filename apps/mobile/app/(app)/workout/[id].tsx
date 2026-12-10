@@ -10,8 +10,10 @@ import { Ionicons } from '@expo/vector-icons';
 import { supabase } from '../../../src/lib/supabase';
 import { useWorkoutStore } from '../../../src/stores/workoutStore';
 import { useThemeStore } from '../../../src/stores/themeStore';
-import { showAlert } from '@ziko/plugin-sdk';
+import { showAlert, exerciseDisplayName, exerciseNames } from '@ziko/plugin-sdk';
 import { useClipboardStore } from '../../../src/stores/clipboardStore';
+import { useAuthStore } from '../../../src/stores/authStore';
+import { coachProgramReplacedBy } from '../../../src/lib/programsService';
 import { useTranslation } from '@ziko/plugin-sdk';
 import type { ProgramExercise, Exercise } from '@ziko/plugin-sdk';
 
@@ -226,12 +228,12 @@ export default function ProgramDetailScreen() {
 
   const loadProgram = useCallback(async () => {
     if (!id) return;
-    const { data: prog } = await supabase.from('workout_programs').select('*').eq('id', id).single();
+    const { data: prog } = await supabase.from('ziko_workout_programs').select('*').eq('id', id).single();
     setProgram(prog as ProgramDetail);
 
     const { data: wkts } = await supabase
-      .from('program_workouts')
-      .select('*, program_exercises(*, coach_exercise_id, exercises(name, name_fr, muscle_groups))')
+      .from('ziko_program_workouts')
+      .select('*, program_exercises:ziko_program_exercises(*, coach_exercise_id, exercises:ziko_exercises(name, name_fr, muscle_groups))')
       .eq('program_id', id)
       .order('day_of_week');
     const workoutList = (wkts ?? []) as WorkoutDay[];
@@ -240,7 +242,7 @@ export default function ProgramDetailScreen() {
     // Auto-sync days_per_week with actual workout count
     const actualDays = workoutList.length;
     if (prog && prog.days_per_week !== actualDays) {
-      await supabase.from('workout_programs').update({ days_per_week: actualDays }).eq('id', id);
+      await supabase.from('ziko_workout_programs').update({ days_per_week: actualDays }).eq('id', id);
       setProgram((prev) => prev ? { ...prev, days_per_week: actualDays } : prev);
     }
   }, [id]);
@@ -258,7 +260,7 @@ export default function ProgramDetailScreen() {
         if (!session?.user?.id) return;
         const userId = session.user.id;
         const { data, error } = await supabase
-          .from('notification_preferences')
+          .from('ziko_notification_preferences')
           .select('workout_reminder_days, workout_reminder_time')
           .eq('user_id', userId)
           .single();
@@ -291,7 +293,7 @@ export default function ProgramDetailScreen() {
   const handleAddDay = async () => {
     if (!id || !dayName.trim()) return;
     const { data } = await supabase
-      .from('program_workouts')
+      .from('ziko_program_workouts')
       .insert({ program_id: id, name: dayName.trim(), day_of_week: selectedDay, order_index: selectedDay })
       .select()
       .single();
@@ -307,7 +309,7 @@ export default function ProgramDetailScreen() {
       { text: t('general.cancel'), style: 'cancel' },
       {
         text: t('general.delete'), style: 'destructive', onPress: async () => {
-          await supabase.from('program_workouts').delete().eq('id', workoutId);
+          await supabase.from('ziko_program_workouts').delete().eq('id', workoutId);
           await loadProgram();
         },
       },
@@ -333,7 +335,7 @@ export default function ProgramDetailScreen() {
   const handleDuplicateDay = async (workout: WorkoutDay) => {
     if (!id) return;
     const { data: newW } = await supabase
-      .from('program_workouts')
+      .from('ziko_program_workouts')
       .insert({ program_id: id, name: `${workout.name} (copy)`, day_of_week: null, order_index: (workouts.length + 1) })
       .select()
       .single();
@@ -345,7 +347,7 @@ export default function ProgramDetailScreen() {
         duration_seconds: pe.duration_seconds, duration_min: pe.duration_min, duration_max: pe.duration_max,
         rest_seconds: pe.rest_seconds, weight_kg: pe.weight_kg, notes: pe.notes, order_index: pe.order_index,
       }));
-      await supabase.from('program_exercises').insert(rows);
+      await supabase.from('ziko_program_exercises').insert(rows);
     }
     await loadProgram();
   };
@@ -354,7 +356,7 @@ export default function ProgramDetailScreen() {
   const handlePasteDay = async () => {
     if (!id || !copiedDay) return;
     const { data: newW } = await supabase
-      .from('program_workouts')
+      .from('ziko_program_workouts')
       .insert({ program_id: id, name: copiedDay.name, day_of_week: null, order_index: (workouts.length + 1) })
       .select()
       .single();
@@ -366,7 +368,7 @@ export default function ProgramDetailScreen() {
         duration_seconds: pe.duration_seconds, duration_min: pe.duration_min, duration_max: pe.duration_max,
         rest_seconds: pe.rest_seconds, weight_kg: pe.weight_kg, notes: pe.notes, order_index: pe.order_index,
       }));
-      await supabase.from('program_exercises').insert(rows);
+      await supabase.from('ziko_program_exercises').insert(rows);
     }
     await loadProgram();
   };
@@ -380,7 +382,7 @@ export default function ProgramDetailScreen() {
   const confirmMoveDay = async (newDay: number | null) => {
     if (!movingWorkout) return;
     await supabase
-      .from('program_workouts')
+      .from('ziko_program_workouts')
       .update({ day_of_week: newDay, order_index: newDay ?? movingWorkout.order_index })
       .eq('id', movingWorkout.id);
     setShowMoveDay(false);
@@ -396,13 +398,13 @@ export default function ProgramDetailScreen() {
     if (targetWorkout) {
       // Swap: move target to source's day
       await supabase
-        .from('program_workouts')
+        .from('ziko_program_workouts')
         .update({ day_of_week: movingWorkout.day_of_week, order_index: movingWorkout.day_of_week ?? targetWorkout.order_index })
         .eq('id', targetWorkout.id);
     }
     // Move source to new day
     await supabase
-      .from('program_workouts')
+      .from('ziko_program_workouts')
       .update({ day_of_week: newDay, order_index: newDay })
       .eq('id', movingWorkout.id);
     setShowMoveDay(false);
@@ -482,7 +484,7 @@ export default function ProgramDetailScreen() {
       return row;
     });
 
-    await supabase.from('program_exercises').insert(rows);
+    await supabase.from('ziko_program_exercises').insert(rows);
     setShowConfig(false);
     setConfigExercise(null);
     await loadProgram();
@@ -494,7 +496,7 @@ export default function ProgramDetailScreen() {
       { text: t('general.cancel'), style: 'cancel' },
       {
         text: t('workout.remove'), style: 'destructive', onPress: async () => {
-          await supabase.from('program_exercises').delete().eq('id', peId);
+          await supabase.from('ziko_program_exercises').delete().eq('id', peId);
           await loadProgram();
         },
       },
@@ -508,10 +510,30 @@ export default function ProgramDetailScreen() {
 
   const handleSetActive = async () => {
     if (!id) return;
-    const store = useWorkoutStore.getState();
-    await store.setActiveProgram(id);
-    showAlert(t('workout.programActive'), t('workout.programActiveDesc'));
-    loadProgram();
+    const doActivate = async () => {
+      try {
+        await useWorkoutStore.getState().setActiveProgram(id);
+        showAlert(t('workout.programActive'), t('workout.programActiveDesc'));
+        loadProgram();
+      } catch (e: unknown) {
+        showAlert('Erreur', e instanceof Error ? e.message : "Impossible d'activer ce programme");
+      }
+    };
+    // A08: replacing the coach's active program needs a written confirmation.
+    const uid = useAuthStore.getState().user?.id;
+    const coachName = uid ? await coachProgramReplacedBy(supabase as any, uid, 'workout', id) : null;
+    if (coachName) {
+      showAlert(
+        'Remplacer le programme de ton coach ?',
+        `« ${coachName} » passe en pause, ta progression est conservée. Un seul programme est actif à la fois. Ton coach garde la main sur ses programmes et pourra te le rappeler.`,
+        [
+          { text: 'Garder le programme du coach', style: 'cancel' },
+          { text: 'Activer', onPress: doActivate },
+        ],
+      );
+      return;
+    }
+    await doActivate();
   };
 
   // ── Cycle helpers ──────────────────────────────────────
@@ -540,7 +562,7 @@ export default function ProgramDetailScreen() {
       current_cycle_week: cycleWeeks ? 1 : null,
       cycle_start_date: cycleWeeks ? new Date().toISOString().split('T')[0] : null,
     };
-    await supabase.from('workout_programs').update(update).eq('id', id);
+    await supabase.from('ziko_workout_programs').update(update).eq('id', id);
     setProgram((prev) => prev ? { ...prev, ...update } as ProgramDetail : prev);
     setShowCycleConfig(false);
   };
@@ -548,13 +570,13 @@ export default function ProgramDetailScreen() {
   const handleAdvanceWeek = async (direction: 1 | -1) => {
     if (!id || !program?.cycle_weeks) return;
     const newWeek = Math.max(1, Math.min(program.cycle_weeks, currentWeek + direction));
-    await supabase.from('workout_programs').update({ current_cycle_week: newWeek }).eq('id', id);
+    await supabase.from('ziko_workout_programs').update({ current_cycle_week: newWeek }).eq('id', id);
     setProgram((prev) => prev ? { ...prev, current_cycle_week: newWeek } : prev);
   };
 
   const handleResetCycle = async () => {
     if (!id) return;
-    await supabase.from('workout_programs').update({ current_cycle_week: 1, cycle_start_date: new Date().toISOString().split('T')[0] }).eq('id', id);
+    await supabase.from('ziko_workout_programs').update({ current_cycle_week: 1, cycle_start_date: new Date().toISOString().split('T')[0] }).eq('id', id);
     setProgram((prev) => prev ? { ...prev, current_cycle_week: 1, cycle_start_date: new Date().toISOString().split('T')[0] } : prev);
   };
 
@@ -598,7 +620,7 @@ export default function ProgramDetailScreen() {
 
       // UPSERT to notification_preferences
       await supabase
-        .from('notification_preferences')
+        .from('ziko_notification_preferences')
         .upsert({ user_id: userId, workout_reminder_days: days, workout_reminder_time: time }, { onConflict: 'user_id' });
 
       // Cancel all existing workout reminders
@@ -623,7 +645,7 @@ export default function ProgramDetailScreen() {
           if (weekday === undefined) continue;
           await ExpoNotifications.scheduleNotificationAsync({
             content: {
-              title: "Séance du jour 💪",
+              title: "Séance du jour",
               body: "C'est ton jour d'entraînement — allez !",
               data: { workoutReminder: true },
             },
@@ -664,7 +686,7 @@ export default function ProgramDetailScreen() {
               onBlur={async () => {
                 const trimmed = editName.trim();
                 if (trimmed && trimmed !== program?.name && id) {
-                  await supabase.from('workout_programs').update({ name: trimmed }).eq('id', id);
+                  await supabase.from('ziko_workout_programs').update({ name: trimmed }).eq('id', id);
                   setProgram((prev) => prev ? { ...prev, name: trimmed } : prev);
                 }
                 setEditingName(false);
@@ -672,7 +694,7 @@ export default function ProgramDetailScreen() {
               onSubmitEditing={async () => {
                 const trimmed = editName.trim();
                 if (trimmed && trimmed !== program?.name && id) {
-                  await supabase.from('workout_programs').update({ name: trimmed }).eq('id', id);
+                  await supabase.from('ziko_workout_programs').update({ name: trimmed }).eq('id', id);
                   setProgram((prev) => prev ? { ...prev, name: trimmed } : prev);
                 }
                 setEditingName(false);
@@ -790,6 +812,13 @@ export default function ProgramDetailScreen() {
         )}
 
         {/* Workout days */}
+        {workouts.length === 0 && (
+          <View style={{ backgroundColor: theme.surface, borderRadius: 16, padding: 20, marginBottom: 12, borderWidth: 1, borderColor: theme.border, alignItems: 'center' }}>
+            <Ionicons name="calendar-outline" size={28} color={theme.muted} style={{ marginBottom: 8 }} />
+            <Text style={{ color: theme.text, fontWeight: '700', fontSize: 15 }}>Ce programme n'a pas encore de séances</Text>
+            <Text style={{ color: theme.muted, fontSize: 12, marginTop: 4, textAlign: 'center' }}>Ajoute une séance pour le commencer.</Text>
+          </View>
+        )}
         {workouts.map((workout) => (
           <View key={workout.id} style={{ backgroundColor: theme.surface, borderRadius: 16, padding: 16, marginBottom: 12, borderWidth: 1, borderColor: theme.border }}>
             {/* Day header */}
@@ -1172,7 +1201,7 @@ export default function ProgramDetailScreen() {
                   <Ionicons name="barbell-outline" size={16} color={theme.primary} />
                 </View>
                 <View style={{ flex: 1 }}>
-                  <Text style={{ color: theme.text, fontWeight: '500', fontSize: 14 }}>{ex.name}</Text>
+                  <Text style={{ color: theme.text, fontWeight: '500', fontSize: 14 }}>{exerciseDisplayName(ex.name, (ex as any).name_fr, exerciseNames)}</Text>
                   <Text style={{ color: theme.muted, fontSize: 11, marginTop: 2 }}>
                     {[(ex as any).body_part, (ex as any).target_muscle].filter(Boolean).join(' · ') || ex.muscle_groups.join(', ')}
                   </Text>
@@ -1197,7 +1226,7 @@ export default function ProgramDetailScreen() {
 
             {/* Exercise name */}
             <View style={{ backgroundColor: theme.surface, borderRadius: 14, padding: 16, borderWidth: 1, borderColor: theme.border, marginBottom: 20 }}>
-              <Text style={{ color: theme.text, fontWeight: '700', fontSize: 16 }}>{configExercise?.name}</Text>
+              <Text style={{ color: theme.text, fontWeight: '700', fontSize: 16 }}>{configExercise ? exerciseDisplayName(configExercise.name, (configExercise as any).name_fr, exerciseNames) : ''}</Text>
               <Text style={{ color: theme.muted, fontSize: 12, marginTop: 4 }}>
                 {[(configExercise as any)?.body_part, (configExercise as any)?.target_muscle].filter(Boolean).join(' · ') || configExercise?.muscle_groups.join(', ')}
               </Text>

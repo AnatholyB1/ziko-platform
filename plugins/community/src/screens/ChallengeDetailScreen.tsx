@@ -2,7 +2,7 @@ import React, { useState, useEffect } from 'react';
 import {
   View, Text, ScrollView, TouchableOpacity, RefreshControl,
 } from 'react-native';
-import { useThemeStore, showAlert } from '@ziko/plugin-sdk';
+import { useThemeStore, showAlert, formatDateFr } from '@ziko/plugin-sdk';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import { router, useLocalSearchParams } from 'expo-router';
@@ -62,8 +62,8 @@ export default function ChallengeDetailScreen({ supabase }: { supabase: any }) {
       if (user) setUserId(user.id);
 
       const { data } = await supabase
-        .from('challenges')
-        .select('*, challenge_participants(*), challenge_teams(*)')
+        .from('ziko_challenges')
+        .select('*, challenge_participants:ziko_challenge_participants(*), challenge_teams:ziko_challenge_teams(*)')
         .eq('id', id)
         .single();
 
@@ -72,7 +72,7 @@ export default function ChallengeDetailScreen({ supabase }: { supabase: any }) {
         const userIds = (data.challenge_participants ?? []).map((p: any) => p.user_id);
         if (userIds.length > 0) {
           const { data: profs } = await supabase
-            .from('user_profiles')
+            .from('ziko_user_profiles')
             .select('id, name, avatar_url, goal')
             .in('id', userIds);
           const map: Record<string, FriendProfile> = {};
@@ -184,9 +184,9 @@ export default function ChallengeDetailScreen({ supabase }: { supabase: any }) {
               <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
                 <Ionicons name="calendar" size={16} color={theme.primary} />
                 <Text style={{ fontSize: 13, color: theme.muted }}>
-                  {new Date(challenge.start_date).toLocaleDateString('fr-FR', { day: 'numeric', month: 'long' })}
+                  {formatDateFr(new Date(challenge.start_date), { day: 'numeric', month: 'long' })}
                   {' → '}
-                  {new Date(challenge.end_date).toLocaleDateString('fr-FR', { day: 'numeric', month: 'long' })}
+                  {formatDateFr(new Date(challenge.end_date), { day: 'numeric', month: 'long' })}
                 </Text>
               </View>
               {challenge.status === 'active' && (
