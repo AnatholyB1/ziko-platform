@@ -342,6 +342,46 @@ export default function WorkoutSessionScreen() {
   // ── Last session weights per exercise ─────────────────
   const [lastSets, setLastSets] = useState<Map<string, { weight_kg: number | null; reps: number | null }[]>>(new Map());
 
+  // Most recent completed sets per exercise (from the latest past session containing it)
+  const loadLastSets = async (exerciseIds: string[]) => {
+    if (exerciseIds.length === 0) return;
+    try {
+      const { data: { user } } = await supabase.auth.getUser();
+      if (!user) return;
+      const { data: sessions } = await supabase
+        .from('ziko_workout_sessions')
+        .select('id')
+        .eq('user_id', user.id)
+        .not('ended_at', 'is', null)
+        .order('ended_at', { ascending: false })
+        .limit(30);
+      if (!sessions || sessions.length === 0) return;
+      const order = new Map<string, number>(sessions.map((r: { id: string }, i: number) => [r.id, i]));
+      const { data: sets } = await supabase
+        .from('ziko_session_sets')
+        .select('session_id, exercise_id, set_number, weight_kg, reps')
+        .in('session_id', sessions.map((r: { id: string }) => r.id))
+        .in('exercise_id', exerciseIds)
+        .eq('completed', true)
+        .order('set_number', { ascending: true });
+      if (!sets) return;
+      // keep, per exercise, only the sets of its most recent session
+      const best = new Map<string, number>();
+      for (const r of sets) {
+        const rank = order.get(r.session_id) ?? 999;
+        if (rank < (best.get(r.exercise_id) ?? 999)) best.set(r.exercise_id, rank);
+      }
+      const map = new Map<string, { weight_kg: number | null; reps: number | null }[]>();
+      for (const r of sets) {
+        if ((order.get(r.session_id) ?? 999) !== best.get(r.exercise_id)) continue;
+        const arr = map.get(r.exercise_id) ?? [];
+        arr.push({ weight_kg: r.weight_kg, reps: r.reps });
+        map.set(r.exercise_id, arr);
+      }
+      setLastSets((prev) => new Map([...prev, ...map]));
+    } catch {}
+  };
+
   useEffect(() => {
     if (exercises.length === 0) loadExercises();
     // Start a free session if no guided workout
@@ -351,39 +391,7 @@ export default function WorkoutSessionScreen() {
     // Fetch last session sets for guided exercises
     if (isGuided && workoutExercises.length > 0) {
       const exerciseIds = workoutExercises.map((e) => e.exercise_id).filter(Boolean) as string[];
-      if (exerciseIds.length > 0) {
-        (async () => {
-          try {
-            const { data: { user } } = await supabase.auth.getUser();
-            if (!user) return;
-            // Get the last completed session (excluding current)
-            const { data: lastSession } = await supabase
-              .from('ziko_workout_sessions')
-              .select('id')
-              .eq('user_id', user.id)
-              .not('ended_at', 'is', null)
-              .order('ended_at', { ascending: false })
-              .limit(1)
-              .single();
-            if (!lastSession) return;
-            const { data: sets } = await supabase
-              .from('ziko_session_sets')
-              .select('exercise_id, set_number, weight_kg, reps')
-              .eq('session_id', lastSession.id)
-              .in('exercise_id', exerciseIds)
-              .eq('completed', true)
-              .order('set_number', { ascending: true });
-            if (!sets) return;
-            const map = new Map<string, { weight_kg: number | null; reps: number | null }[]>();
-            for (const s of sets) {
-              const arr = map.get(s.exercise_id) ?? [];
-              arr.push({ weight_kg: s.weight_kg, reps: s.reps });
-              map.set(s.exercise_id, arr);
-            }
-            setLastSets(map);
-          } catch {}
-        })();
-      }
+      loadLastSets(exerciseIds);
     }
   }, []);
 
@@ -903,6 +911,7 @@ export default function WorkoutSessionScreen() {
   const addFreeExercise = (ex: { id: string; name: string; name_fr?: string | null }) => {
     setFreeExercises((prev) => [...prev, { id: ex.id, name: ex.name, name_fr: ex.name_fr, sets: [{ reps: '', weight: '', completed: false }] }]);
     setShowPicker(false);
+    loadLastSets([ex.id]);
   };
   const addFreeSet = (exIdx: number) => {
     setFreeExercises((prev) => {
@@ -1664,7 +1673,12 @@ export default function WorkoutSessionScreen() {
 
         {freeExercises.map((ex, exIdx) => (
           <View key={`${ex.id}-${exIdx}`} style={{ backgroundColor: theme.surface, borderRadius: 16, padding: 16, marginBottom: 12, borderWidth: 1, borderColor: theme.border }}>
-            <Text style={{ color: theme.text, fontWeight: '700', fontSize: 15, marginBottom: 12 }}>{tExercise(ex.name, ex.name_fr)}</Text>
+            <Text style={{ color: theme.text, fontWeight: '700', fontSize: 15, marginBottom: lastSets.get(ex.id)?.length ? 2 : 12 }}>{tExercise(ex.name, ex.name_fr)}</Text>
+            {!!lastSets.get(ex.id)?.length && (
+              <Text style={{ color: theme.muted, fontSize: 11, marginBottom: 12 }}>
+                Dernière séance : {lastSets.get(ex.id)!.map((p) => `${p.weight_kg ?? '–'}kg×${p.reps ?? '–'}`).join(' · ')}
+              </Text>
+            )}
             <View style={{ flexDirection: 'row', marginBottom: 8 }}>
               <Text style={{ color: theme.muted, fontSize: 12, width: 30 }}>Série</Text>
               <Text style={{ color: theme.muted, fontSize: 12, flex: 1, textAlign: 'center' }}>Reps</Text>
@@ -1675,13 +1689,13 @@ export default function WorkoutSessionScreen() {
               <View key={setIdx} style={{ flexDirection: 'row', alignItems: 'center', marginBottom: 8, gap: 8 }}>
                 <Text style={{ color: theme.muted, fontSize: 14, width: 22 }}>{setIdx + 1}</Text>
                 <TextInput value={s.reps} onChangeText={(v) => updateFreeSet(exIdx, setIdx, 'reps', v)}
-                  placeholder="12" placeholderTextColor={theme.muted} keyboardType="number-pad"
+                  placeholder={String(lastSets.get(ex.id)?.[setIdx]?.reps ?? 12)} placeholderTextColor={theme.muted} keyboardType="number-pad"
                   style={{
                     flex: 1, backgroundColor: s.completed ? theme.success + '18' : theme.background, borderRadius: 8, padding: 10,
                     color: theme.text, textAlign: 'center', borderWidth: 1, borderColor: s.completed ? theme.success : theme.border,
                   }} />
                 <TextInput value={s.weight} onChangeText={(v) => updateFreeSet(exIdx, setIdx, 'weight', v)}
-                  placeholder="60" placeholderTextColor={theme.muted} keyboardType="decimal-pad"
+                  placeholder={String(lastSets.get(ex.id)?.[setIdx]?.weight_kg ?? 60)} placeholderTextColor={theme.muted} keyboardType="decimal-pad"
                   style={{
                     flex: 1, backgroundColor: s.completed ? theme.success + '18' : theme.background, borderRadius: 8, padding: 10,
                     color: theme.text, textAlign: 'center', borderWidth: 1, borderColor: s.completed ? theme.success : theme.border,
