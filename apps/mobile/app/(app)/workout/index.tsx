@@ -407,48 +407,24 @@ function SessionCard({ session, theme }: { session: WorkoutSession; theme: any }
   );
 }
 
-// ── workout_programs / program_workouts / program_exercises shape ──────────────
-// NOTE: coach-assigned programs have user_id = coach_id, assigned_to_user_id =
-// the athlete's id (see backend/api/src/coach/programs/db.ts assignProgram).
-// Own athlete-created programs have user_id = athlete's id, assigned_to_user_id
-// = null. This screen must show both.
+// ── ai_generated_programs JSONB shape ──────────────────────────────────────────
 interface ProgramWeek {
   w: number;
   sessions?: SessionEntry[];
 }
 
-interface ProgramExerciseRow {
-  id: string;
-  exercise_id: string | null;
-  sets: number | null;
-  reps: number | null;
-  reps_min: number | null;
-  reps_max: number | null;
-  order_index: number;
-  exercises?: { name: string; name_fr?: string | null } | null;
+interface AiProgramData {
+  weeks?: ProgramWeek[];
+  description?: string;
 }
 
-interface ProgramWorkoutRow {
-  id: string;
-  day_of_week: number | null;
-  name: string;
-  order_index: number;
-  program_exercises?: ProgramExerciseRow[];
-}
-
-interface WorkoutProgramRow {
+interface AiGeneratedProgram {
   id: string;
   user_id: string;
-  assigned_to_user_id?: string | null;
-  created_by_coach_id?: string | null;
-  name: string;
-  description: string | null;
-  goal?: string | null;
-  is_active: boolean;
-  cycle_weeks: number | null;
-  current_cycle_week: number | null;
+  goal: string;
+  split?: string;
+  program_data: AiProgramData | null;
   created_at: string;
-  program_workouts?: ProgramWorkoutRow[];
 }
 
 // ── Main screen ────────────────────────────────────────────────────────────────
@@ -523,10 +499,7 @@ export default function WorkoutIndexScreen() {
     }
   };
 
-  const tabLabels = ['Semaine type', `${totalWeeks} semaine${totalWeeks > 1 ? 's' : ''}`];
-
-  const isCoachAssigned = !!activeProgram?.assigned_to_user_id;
-  const ownsProgram = activeProgram?.user_id === userId;
+  const tabLabels = ['Semaine type', `${totalWeeks || 'N'} semaines`];
 
   // P7 (TRAIN-08): the old showAlert had 3 empty handlers; program actions live on the Programmes screen.
   const handleProgramActions = () => {
@@ -659,25 +632,23 @@ export default function WorkoutIndexScreen() {
 
               {/* Status badges */}
               <View style={{ flexDirection: 'row', gap: 8, marginBottom: 12 }}>
-                {activeProgram.is_active ? (
-                  <Text
-                    style={{
-                      fontSize: 10,
-                      paddingHorizontal: 8,
-                      paddingVertical: 3,
-                      borderRadius: 999,
-                      backgroundColor: '#FF5C1A',
-                      color: '#fff',
-                      fontWeight: '700',
-                      letterSpacing: 0.6,
-                      textTransform: 'uppercase',
-                      overflow: 'hidden',
-                    }}
-                  >
-                    ACTIF
-                  </Text>
-                ) : null}
-                {activeProgram.goal ? (
+                <Text
+                  style={{
+                    fontSize: 10,
+                    paddingHorizontal: 8,
+                    paddingVertical: 3,
+                    borderRadius: 999,
+                    backgroundColor: '#FF5C1A',
+                    color: '#fff',
+                    fontWeight: '700',
+                    letterSpacing: 0.6,
+                    textTransform: 'uppercase',
+                    overflow: 'hidden',
+                  }}
+                >
+                  ACTIF
+                </Text>
+                {activeProgram.split ? (
                   <Text
                     style={{
                       fontSize: 10,
@@ -690,7 +661,7 @@ export default function WorkoutIndexScreen() {
                       overflow: 'hidden',
                     }}
                   >
-                    {activeProgram.goal}
+                    {activeProgram.split}
                   </Text>
                 ) : null}
               </View>
@@ -788,7 +759,7 @@ export default function WorkoutIndexScreen() {
             </LinearGradient>
 
             {/* Description */}
-            {activeProgram.description ? (
+            {programData?.description ? (
               <Text
                 style={{
                   fontSize: 12,
@@ -798,7 +769,7 @@ export default function WorkoutIndexScreen() {
                   paddingHorizontal: 4,
                 }}
               >
-                {activeProgram.description}
+                {programData.description}
               </Text>
             ) : null}
 
@@ -824,12 +795,12 @@ export default function WorkoutIndexScreen() {
                   />
                 ))
               ) : (
-                /* N semaines (progressive overload cycle) */
+                /* N semaines */
                 weeks.map((week, i) => (
                   <WeekRow
                     key={week.w}
                     week={week}
-                    state={i + 1 < currentWeek ? 'done' : i + 1 === currentWeek ? 'current' : 'future'}
+                    state={i === 0 ? 'current' : i < 0 ? 'done' : 'future'}
                     theme={theme}
                   />
                 ))

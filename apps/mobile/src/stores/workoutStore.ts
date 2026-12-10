@@ -610,8 +610,6 @@ export const useWorkoutStore = create<WorkoutState>()((set, get) => ({
     const user = useAuthStore.getState().user;
     if (!user) return;
 
-    // Own programs (user_id = self) OR coach-assigned programs
-    // (assigned_to_user_id = self, user_id = coach — see 045 migration).
     const { data } = await supabase
       .from('ziko_workout_programs')
       .select('*, program_workouts:ziko_program_workouts(*, program_exercises:ziko_program_exercises(*, exercises:ziko_exercises(name, name_fr, muscle_groups, category)))')
