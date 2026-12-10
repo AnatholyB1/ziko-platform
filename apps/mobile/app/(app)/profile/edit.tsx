@@ -178,6 +178,11 @@ export default function EditProfileScreen() {
       {
         text: 'Prendre une photo',
         onPress: async () => {
+          const perm = await ImagePicker.requestCameraPermissionsAsync();
+          if (!perm.granted) {
+            showAlert('Permission requise', "Autorise l'accès à la caméra dans les réglages pour prendre une photo.");
+            return;
+          }
           const result = await ImagePicker.launchCameraAsync({
             allowsEditing: true,
             aspect: [1, 1],
@@ -191,6 +196,11 @@ export default function EditProfileScreen() {
       {
         text: 'Choisir dans la galerie',
         onPress: async () => {
+          const libPerm = await ImagePicker.requestMediaLibraryPermissionsAsync();
+          if (!libPerm.granted) {
+            showAlert('Permission requise', "Autorise l'accès aux photos dans les réglages pour choisir une image.");
+            return;
+          }
           const result = await ImagePicker.launchImageLibraryAsync({
             mediaTypes: ['images'],
             allowsEditing: true,
