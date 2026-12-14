@@ -92,7 +92,7 @@ export function HeroClient({ badge, headline1, headline2, headline3, subline, ct
               className="flex flex-wrap gap-4"
             >
               <motion.a
-                href="https://testflight.apple.com/join/ad7pvUxQ"
+                href="https://apps.apple.com/app/id6768285972"
                 target="_blank"
                 rel="noopener noreferrer"
                 whileHover={ctaHover}
@@ -102,7 +102,7 @@ export function HeroClient({ badge, headline1, headline2, headline3, subline, ct
                 {ctaAppStore}
               </motion.a>
               <motion.a
-                href="https://play.google.com/apps/internaltest/4701476780923858257"
+                href="https://play.google.com/store/apps/details?id=com.ziko.mobile"
                 target="_blank"
                 rel="noopener noreferrer"
                 whileHover={ctaHover}

@@ -766,7 +766,7 @@ export default function SettingsScreen() {
           <STRow icon="chatbubble-outline" tint="#3B82F6" label="Contacter le support" onPress={() => showAlert('Support', 'Envoie un email à support@ziko.app')} />
           <STRow icon="star-outline" tint="#E8A33A" label="Noter l'app" onPress={() => {
             const url = Platform.OS === 'ios'
-              ? 'https://apps.apple.com/app/id6744155867' // TODO: remplacer par l'ID App Store réel
+              ? 'https://apps.apple.com/app/id6768285972'
               : 'https://play.google.com/store/apps/details?id=com.ziko.mobile';
             Linking.openURL(url).catch(() =>
               showAlert('Impossible', "Impossible d'ouvrir le store. Cherche 'Ziko fitness' manuellement.")
