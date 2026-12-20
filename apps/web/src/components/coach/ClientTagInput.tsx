@@ -1,5 +1,6 @@
 'use client';
 import { useState, type KeyboardEvent } from 'react';
+import { coachFetch } from '@/lib/coach/authFetch';
 
 type ClientTag = { id: string; tag: string; };
 
@@ -26,10 +27,9 @@ export function ClientTagInput({
     }
     setError(null);
     try {
-      const res = await fetch(`${apiUrl}/coach/clients/${clientId}/tags`, {
+      const res = await coachFetch(`${apiUrl}/coach/clients/${clientId}/tags`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        credentials: 'include',
         body: JSON.stringify({ tag }),
       });
       if (res.ok) {
@@ -47,12 +47,13 @@ export function ClientTagInput({
   const removeTag = async (tagId: string) => {
     setError(null);
     try {
-      const res = await fetch(`${apiUrl}/coach/clients/${clientId}/tags/${tagId}`, {
+      const res = await coachFetch(`${apiUrl}/coach/clients/${clientId}/tags/${tagId}`, {
         method: 'DELETE',
-        credentials: 'include',
       });
       if (res.ok) {
         setTags(prev => prev.filter(t => t.id !== tagId));
+      } else {
+        setError("Impossible de supprimer ce tag.");
       }
     } catch {
       setError('Erreur réseau.');

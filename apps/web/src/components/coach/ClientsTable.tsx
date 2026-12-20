@@ -13,6 +13,7 @@ import { useRouter } from 'next/navigation';
 import { ClientSignalChip } from './ClientSignalChip';
 import { CompareButton } from './CompareButton';
 import { RevokeConfirmModal } from './RevokeConfirmModal';
+import { coachFetch } from '@/lib/coach/authFetch';
 
 type ClientRow = {
   id: string;
@@ -71,9 +72,8 @@ function RevokeClientModal({
   const router = useRouter();
   const handleRevoke = async () => {
     const apiUrl = process.env.NEXT_PUBLIC_API_URL ?? '';
-    const res = await fetch(`${apiUrl}/coach/clients/links/${client.id}`, {
+    const res = await coachFetch(`${apiUrl}/coach/clients/links/${client.id}`, {
       method: 'DELETE',
-      credentials: 'include',
     });
     if (!res.ok) throw new Error(`revoke failed: ${res.status}`);
     onClose();

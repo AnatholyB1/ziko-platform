@@ -1,6 +1,7 @@
 'use client';
 import { useState } from 'react';
 import { ClientTagInput } from './ClientTagInput';
+import { coachFetch } from '@/lib/coach/authFetch';
 
 type ClientTag = { id: string; tag: string; };
 
@@ -27,10 +28,9 @@ export function ClientNotesPanel({
     setSaving(true);
     setError(null);
     try {
-      const res = await fetch(`${apiUrl}/coach/clients/${clientId}/notes`, {
+      const res = await coachFetch(`${apiUrl}/coach/clients/${clientId}/notes`, {
         method: 'PUT',
         headers: { 'Content-Type': 'application/json' },
-        credentials: 'include',
         body: JSON.stringify({ content }),
       });
       if (res.ok) {
