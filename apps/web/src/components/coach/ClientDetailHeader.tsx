@@ -2,6 +2,7 @@
 import { useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { RevokeConfirmModal } from './RevokeConfirmModal';
+import { coachFetch } from '@/lib/coach/authFetch';
 
 function RevokeClientButton({
   clientId,
@@ -17,9 +18,8 @@ function RevokeClientButton({
 
   const handleRevoke = async () => {
     const apiUrl = process.env.NEXT_PUBLIC_API_URL ?? '';
-    const res = await fetch(`${apiUrl}/coach/clients/links/${clientId}`, {
+    const res = await coachFetch(`${apiUrl}/coach/clients/links/${clientId}`, {
       method: 'DELETE',
-      credentials: 'include',
     });
     if (!res.ok) throw new Error(`revoke failed: ${res.status}`);
     setOpen(false);
