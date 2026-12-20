@@ -50,7 +50,7 @@ export function FileUploadRow({
     try {
       const filename = `${docType}-${Date.now()}-${file.name}`;
       const urlRes = await fetch(
-        `/api/storage/upload-url?bucket=ziko-coach-kyc&path=${userId}/${filename}`,
+        `/api/storage/upload-url?bucket=ziko-coach-kyc&path=${encodeURIComponent(`${userId}/${filename}`)}`,
         { headers: { Authorization: `Bearer ${jwt}` } },
       );
       if (!urlRes.ok) throw new Error('Upload URL failed');

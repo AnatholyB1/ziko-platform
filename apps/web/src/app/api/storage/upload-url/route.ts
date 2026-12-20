@@ -33,9 +33,10 @@ export async function GET(request: NextRequest) {
     return NextResponse.json({ error: 'Path must start with your user ID' }, { status: 403 });
   }
 
-  const { data, error } = await supabase.storage.from(bucket).createSignedUploadUrl(path);
+  const { data, error } = await supabase.storage.from(bucket).createSignedUploadUrl(path, { upsert: true });
 
   if (error || !data) {
+    // Path is already scoped to `${user.id}/`, so overwriting is safe (re-uploading a profile photo reuses the same key).
     console.error('[api/storage/upload-url] createSignedUploadUrl error:', error);
     return NextResponse.json({ error: 'Failed to generate upload URL' }, { status: 500 });
   }
