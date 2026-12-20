@@ -21,10 +21,9 @@ function RevokeClientButton({
       method: 'DELETE',
       credentials: 'include',
     });
-    if (res.ok) {
-      setOpen(false);
-      router.push(`/${locale}/coach/clients`);
-    }
+    if (!res.ok) throw new Error(`revoke failed: ${res.status}`);
+    setOpen(false);
+    router.push(`/${locale}/coach/clients`);
   };
 
   return (

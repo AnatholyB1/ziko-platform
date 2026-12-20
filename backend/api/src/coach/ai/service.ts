@@ -262,7 +262,7 @@ router.on(['GET', 'POST'], '/monitor-cron', async (c) => {
               client_id: clientId,
               alert_type: 'missed_sessions',
               severity: 'medium',
-              summary: 'No workout sessions logged in the last 7 days. Consider reaching out.',
+              summary: 'Aucune séance enregistrée ces 7 derniers jours. Pensez à relancer votre client.',
             });
           }
 
@@ -283,7 +283,7 @@ router.on(['GET', 'POST'], '/monitor-cron', async (c) => {
                 client_id: clientId,
                 alert_type: 'sleep_drop',
                 severity: drop > 2 ? 'high' : 'medium',
-                summary: `Sleep dropped by ${drop.toFixed(1)}h vs prior baseline.`,
+                summary: `Sommeil en baisse de ${drop.toFixed(1)} h par rapport à la période précédente.`,
               });
             }
           }
@@ -305,7 +305,7 @@ router.on(['GET', 'POST'], '/monitor-cron', async (c) => {
                 client_id: clientId,
                 alert_type: 'mood_decline',
                 severity: moodDrop > 1.5 ? 'high' : 'low',
-                summary: `Mood declined by ${moodDrop.toFixed(1)} points over the past week.`,
+                summary: `Humeur en baisse de ${moodDrop.toFixed(1)} point(s) sur la dernière semaine.`,
               });
             }
           }

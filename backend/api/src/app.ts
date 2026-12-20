@@ -47,6 +47,7 @@ app.use(
         /^https?:\/\/localhost/,
         /^https?:\/\/192\.168\./,
         /^https?:\/\/.*\.vercel\.app$/,
+        /^https:\/\/(www\.)?ziko-app\.com$/,
         process.env.APP_ORIGIN ?? '',
       ];
       return allowed.some((p) =>

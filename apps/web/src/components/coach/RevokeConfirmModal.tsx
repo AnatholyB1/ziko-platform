@@ -59,6 +59,7 @@ export function RevokeConfirmModal({
 }) {
   const [input, setInput] = useState('');
   const [submitting, setSubmitting] = useState(false);
+  const [error, setError] = useState<string | null>(null);
   const firstFieldRef = useRef<HTMLInputElement>(null);
   const dialogRef = useRef<HTMLDivElement>(null);
 
@@ -113,6 +114,11 @@ export function RevokeConfirmModal({
           autoComplete="off"
           className="mt-2 w-full rounded-xl border border-border px-4 py-3 text-sm font-normal text-text focus:outline-none focus:ring-2 focus:ring-primary"
         />
+        {error && (
+          <p role="alert" className="mt-3 text-sm text-danger">
+            {error}
+          </p>
+        )}
         <div className="mt-6 flex items-center justify-end gap-3">
           <button
             type="button"
@@ -127,8 +133,11 @@ export function RevokeConfirmModal({
             disabled={!enabled}
             onClick={async () => {
               setSubmitting(true);
+              setError(null);
               try {
                 await onConfirm();
+              } catch {
+                setError("L'action a échoué. Vérifiez votre connexion puis réessayez.");
               } finally {
                 setSubmitting(false);
               }
