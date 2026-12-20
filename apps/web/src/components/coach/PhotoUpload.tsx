@@ -41,7 +41,7 @@ export function PhotoUpload({
       const ext = file.name.split('.').pop() ?? 'jpg';
       const path = `${userId}/photo.${ext}`;
       const urlRes = await fetch(
-        `/api/storage/upload-url?bucket=ziko-coach-kyc&path=${path}`,
+        `/api/storage/upload-url?bucket=ziko-coach-kyc&path=${encodeURIComponent(path)}`,
         { headers: { Authorization: `Bearer ${jwt}` } },
       );
       if (!urlRes.ok) throw new Error('Upload URL request failed');

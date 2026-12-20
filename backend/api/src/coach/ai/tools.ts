@@ -406,7 +406,7 @@ async function monitorClientAlertsExecutor(
         client_id: clientId,
         alert_type: 'missed_sessions',
         severity: 'medium',
-        summary: 'No workout sessions logged in the last 7 days. Consider reaching out to check in.',
+        summary: 'Aucune séance enregistrée ces 7 derniers jours. Pensez à prendre des nouvelles de votre client.',
       });
     }
 
@@ -438,7 +438,7 @@ async function monitorClientAlertsExecutor(
           client_id: clientId,
           alert_type: 'sleep_drop',
           severity: drop > 2 ? 'high' : 'medium',
-          summary: `Sleep dropped by ${drop.toFixed(1)}h vs prior baseline. May impact recovery and performance.`,
+          summary: `Sommeil en baisse de ${drop.toFixed(1)} h par rapport à la période précédente. Cela peut nuire à la récupération et aux performances.`,
         });
       }
     }
@@ -471,7 +471,7 @@ async function monitorClientAlertsExecutor(
           client_id: clientId,
           alert_type: 'mood_decline',
           severity: moodDrop > 1.5 ? 'high' : 'low',
-          summary: `Mood declined by ${moodDrop.toFixed(1)} points over the past week. Consider adjusting training load or checking in.`,
+          summary: `Humeur en baisse de ${moodDrop.toFixed(1)} point(s) sur la dernière semaine. Pensez à ajuster la charge d'entraînement ou à prendre des nouvelles.`,
         });
       }
     }

@@ -26,8 +26,19 @@ export async function updateSession(request: NextRequest): Promise<NextResponse>
   );
 
   // CRITICAL: getUser() triggers refresh if access token expired.
-  // Do NOT wrap in try/catch. Do NOT branch logic before this call.
-  await supabase.auth.getUser();
+  // Do NOT branch logic before this call.
+  const { error } = await supabase.auth.getUser();
+
+  // A stale/revoked refresh token can never recover: drop the Supabase auth
+  // cookies so the user is treated as signed out instead of erroring on every request.
+  if (error && (error as { code?: string }).code === 'refresh_token_not_found') {
+    for (const { name } of request.cookies.getAll()) {
+      if (name.startsWith('sb-') && name.includes('-auth-token')) {
+        request.cookies.delete(name);
+        response.cookies.set(name, '', { maxAge: 0, path: '/' });
+      }
+    }
+  }
 
   return response;
 }

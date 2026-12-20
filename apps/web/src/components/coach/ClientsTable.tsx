@@ -75,10 +75,9 @@ function RevokeClientModal({
       method: 'DELETE',
       credentials: 'include',
     });
-    if (res.ok) {
-      onClose();
-      router.refresh();
-    }
+    if (!res.ok) throw new Error(`revoke failed: ${res.status}`);
+    onClose();
+    router.refresh();
   };
 
   return (

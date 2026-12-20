@@ -85,6 +85,7 @@ export function ProgramEditorClient({
   const [deleteModalOpen, setDeleteModalOpen] = useState(false);
   const [isDirty, setIsDirty] = useState(false);
   const [isSaving, setIsSaving] = useState(false);
+  const [saveError, setSaveError] = useState<string | null>(null);
   const [lastSaved, setLastSaved] = useState<Date | null>(
     program.updated_at ? new Date(program.updated_at) : null
   );
@@ -214,6 +215,7 @@ export function ProgramEditorClient({
 
   const handleSave = async () => {
     setIsSaving(true);
+    setSaveError(null);
     try {
       const res = await fetch(`${apiUrl}/coach/programs/${program.id}`, {
         method: 'PUT',
@@ -226,9 +228,12 @@ export function ProgramEditorClient({
       if (res.ok) {
         setIsDirty(false);
         setLastSaved(new Date());
+      } else {
+        setSaveError(`La sauvegarde a échoué (erreur ${res.status}). Vos modifications ne sont pas enregistrées.`);
       }
     } catch (err) {
       console.error('[ProgramEditorClient] save error:', err);
+      setSaveError('La sauvegarde a échoué (serveur injoignable). Vos modifications ne sont pas enregistrées.');
     } finally {
       setIsSaving(false);
     }
@@ -263,6 +268,9 @@ export function ProgramEditorClient({
             </span>
             {lastSaved && (
               <span className="text-xs text-muted">{formatLastSaved(lastSaved)}</span>
+            )}
+            {saveError && (
+              <span role="alert" className="text-xs text-danger">{saveError}</span>
             )}
           </div>
         </div>
@@ -362,9 +370,8 @@ export function ProgramEditorClient({
             method: 'DELETE',
             headers: { Authorization: `Bearer ${accessToken}` },
           });
-          if (res.ok) {
-            window.location.href = `/${locale}/coach/programs`;
-          }
+          if (!res.ok) throw new Error(`delete failed: ${res.status}`);
+          window.location.href = `/${locale}/coach/programs`;
         }}
       />
     </div>

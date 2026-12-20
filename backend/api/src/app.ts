@@ -47,6 +47,7 @@ app.use(
         /^https?:\/\/localhost/,
         /^https?:\/\/192\.168\./,
         /^https?:\/\/.*\.vercel\.app$/,
+        /^https:\/\/(www\.)?ziko-app\.com$/,
         process.env.APP_ORIGIN ?? '',
       ];
       return allowed.some((p) =>
@@ -57,6 +58,9 @@ app.use(
     },
     allowMethods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
     allowHeaders: ['Content-Type', 'Authorization'],
+    // Web coach CRM calls the API cross-origin with `credentials: 'include'`;
+    // without this header the browser blocks the response (origin is echoed, never '*').
+    credentials: true,
     maxAge: 86400,
   }),
 );
@@ -116,6 +120,7 @@ export default app;
 // Vercel serverless handlers
 export const GET = handle(app);
 export const POST = handle(app);
+export const PUT = handle(app);
 export const PATCH = handle(app);
 export const DELETE = handle(app);
 export const OPTIONS = handle(app);
