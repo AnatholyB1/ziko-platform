@@ -1,6 +1,7 @@
 import React from 'react';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { render, screen, fireEvent, waitFor, cleanup } from '@testing-library/react';
+import { Profiler } from 'react';
+import { render, screen, fireEvent, waitFor, cleanup, act } from '@testing-library/react';
 import { NextIntlClientProvider } from 'next-intl';
 import { ClientsTable } from './ClientsTable';
 
@@ -89,5 +90,63 @@ describe('ClientsTable — retirer un client', () => {
     expect(alert.textContent).toContain('échoué');
     expect(screen.getByRole('dialog')).toBeTruthy();
     expect(refresh).not.toHaveBeenCalled();
+  });
+});
+
+// Regression: `data` passed to TanStack Table was a new array on every render, so any interaction
+// (opening the dialog, typing in the search box, ticking a row) started an endless
+// re-render loop that froze the page ("loading infini"). Updates must be flushed inside `act`
+// for the loop to show up: if the table never settles, `act` never resolves and the test times out.
+describe('ClientsTable — no render loop', () => {
+  beforeEach(() => {
+    vi.stubGlobal('fetch', vi.fn());
+  });
+  afterEach(() => {
+    cleanup();
+    vi.unstubAllGlobals();
+  });
+
+  async function settle() {
+    await act(async () => {
+      await new Promise((r) => setTimeout(r, 50));
+    });
+  }
+
+  function renderProfiled() {
+    const counter = { commits: 0 };
+    render(
+      <Profiler id="clients" onRender={() => { counter.commits += 1; }}>
+        <NextIntlClientProvider locale="fr" messages={{}}>
+          <ClientsTable rows={rows} locale="fr" />
+        </NextIntlClientProvider>
+      </Profiler>,
+    );
+    return counter;
+  }
+
+  it('settles after opening the revoke dialog', async () => {
+    const counter = renderProfiled();
+    await settle();
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: 'Retirer Clément' }));
+    });
+    await settle();
+    const afterSettle = counter.commits;
+    await settle();
+    expect(counter.commits).toBe(afterSettle);
+    expect(counter.commits).toBeLessThan(15);
+  });
+
+  it('settles after typing in the search box', async () => {
+    const counter = renderProfiled();
+    await settle();
+    await act(async () => {
+      fireEvent.change(screen.getByPlaceholderText(/Rechercher un client/i), { target: { value: 'clé' } });
+    });
+    await settle();
+    const afterSettle = counter.commits;
+    await settle();
+    expect(counter.commits).toBe(afterSettle);
+    expect(counter.commits).toBeLessThan(15);
   });
 });

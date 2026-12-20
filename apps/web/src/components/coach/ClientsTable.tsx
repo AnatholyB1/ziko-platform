@@ -101,13 +101,19 @@ export function ClientsTable({ rows, locale }: { rows: ClientRow[]; locale: stri
   const [signalFilter, setSignalFilter] = useState<SignalFilter>('all');
   const [revokeTarget, setRevokeTarget] = useState<ClientRow | null>(null);
 
-  // Signal pre-filter — applied BEFORE TanStack receives data
-  const filteredRows = rows.filter((row) => {
-    if (signalFilter === 'missed') return row.signal_missed;
-    if (signalFilter === 'stale') return row.signal_stale;
-    if (signalFilter === 'declining') return row.signal_mood;
-    return true;
-  });
+  // Signal pre-filter — applied BEFORE TanStack receives data.
+  // MUST be memoized: TanStack Table resets its internal state whenever `data` changes identity, so a
+  // new array on every render re-renders the table forever (page freezes on any interaction).
+  const filteredRows = useMemo(
+    () =>
+      rows.filter((row) => {
+        if (signalFilter === 'missed') return row.signal_missed;
+        if (signalFilter === 'stale') return row.signal_stale;
+        if (signalFilter === 'declining') return row.signal_mood;
+        return true;
+      }),
+    [rows, signalFilter],
+  );
 
   const columns = useMemo<ColumnDef<ClientRow>[]>(() => [
     {
