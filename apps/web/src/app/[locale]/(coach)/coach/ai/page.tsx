@@ -1,22 +1,15 @@
-import { createServerSupabase } from '@/lib/supabase/server';
 import { getCachedCoachUser } from '@/lib/coach/auth';
+import { QueryProvider } from '@/components/coach/QueryProvider';
 import { AIChatClient } from './AIChatClient';
 
 export default async function AIPage() {
   const { user } = await getCachedCoachUser();
-  const supabase = await createServerSupabase();
 
-  // Fetch last coach conversation
-  const { data: lastConvo } = await supabase
-    .from('ziko_ai_conversations')
-    .select('id')
-    .eq('user_id', user.id)
-    .contains('plugin_context', { context: 'coach' })
-    .order('updated_at', { ascending: false })
-    .limit(1)
-    .maybeSingle();
-
+  // La liste des conversations et la conversation à ouvrir sont chargées côté client
+  // (historique, filtres, ouverture de la plus récente si < 24 h).
   return (
-    <AIChatClient initialConversationId={lastConvo?.id ?? null} />
+    <QueryProvider>
+      <AIChatClient userId={user.id} />
+    </QueryProvider>
   );
 }

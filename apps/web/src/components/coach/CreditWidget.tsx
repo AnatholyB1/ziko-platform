@@ -3,7 +3,7 @@
 import { useState, useEffect } from 'react';
 import { IoFlashOutline } from 'react-icons/io5';
 
-export function CreditWidget() {
+export function CreditWidget({ variant = 'default' }: { variant?: 'default' | 'pill' }) {
   const [credits, setCredits] = useState<number | null>(null);
 
   useEffect(() => {
@@ -23,6 +23,15 @@ export function CreditWidget() {
 
   const isZero = credits === 0;
   const isLow = credits !== null && credits > 0 && credits <= 10;
+
+  if (variant === 'pill') {
+    return (
+      <div className="credits">
+        <b className={isZero ? 'text-danger' : isLow ? 'text-warning' : undefined}>{credits ?? '--'}</b>
+        <i>crédits</i>
+      </div>
+    );
+  }
 
   return (
     <div className="flex items-center gap-4 text-xs">

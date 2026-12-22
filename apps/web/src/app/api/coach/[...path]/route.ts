@@ -50,6 +50,11 @@ async function proxy(req: NextRequest, { params }: { params: Promise<{ path: str
     });
   }
 
+  // 204/205/304 must not carry a body (DELETE conversation returns 204)
+  if ([204, 205, 304].includes(upstream.status)) {
+    return new NextResponse(null, { status: upstream.status });
+  }
+
   const data = await upstream.text();
   return new NextResponse(data, {
     status: upstream.status,
