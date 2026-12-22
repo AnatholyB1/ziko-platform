@@ -19,10 +19,27 @@ import {
   insertAlerts,
   markAlertRead,
   markAllAlertsRead,
+  isUuid,
+  isClientLinked,
+  createCoachConversation,
+  getCoachConversation,
+  listCoachConversationRows,
+  getConversationStats,
+  getConversationMessages,
+  getConversationHistory,
+  getClientNames,
+  setCoachConversationTitle,
+  deleteCoachConversation,
 } from './db.js';
-import { createUserClient } from '../clients/db.js';
 import { appendMessages } from '../../context/conversation.js';
-import type { CoachContext, DashboardContext } from './types.js';
+import type {
+  CoachContext,
+  DashboardContext,
+  CoachConversationRow,
+  CoachConversationDto,
+  CoachConversationListItem,
+  CoachConversationCounts,
+} from './types.js';
 import { WeeklyDigest } from '@ziko/email/templates/WeeklyDigest';
 import type { AlertClient } from '@ziko/email/templates/WeeklyDigest';
 
@@ -68,7 +85,17 @@ You are the coach's intelligent partner. Your goal is to help coaches make data-
 - analyze_client and generate_coaching_program require a valid client_id from your linked clients.
 - monitor_client_alerts runs across all linked clients automatically.`;
 
-function buildCoachSystemPrompt(ctx: CoachContext, dashboardCtx?: DashboardContext): string {
+interface ScopedClient {
+  id: string;
+  name: string | null;
+  linked: boolean;
+}
+
+function buildCoachSystemPrompt(
+  ctx: CoachContext,
+  dashboardCtx?: DashboardContext,
+  scopedClient?: ScopedClient | null,
+): string {
   const sections: string[] = [COACH_BASE_SYSTEM];
 
   if (ctx.profile?.display_name) {
@@ -91,6 +118,16 @@ function buildCoachSystemPrompt(ctx: CoachContext, dashboardCtx?: DashboardConte
       .join('\n');
     sections.push(
       `## Dashboard Context\nSport actif: ${dashboardCtx.sport_type}\nIndicateurs récents:\n${metricLines}`,
+    );
+  }
+
+  // Conversation scoped to one athlete: tools default to it.
+  if (scopedClient) {
+    const label = scopedClient.name ? `${scopedClient.name} (id: ${scopedClient.id})` : `id: ${scopedClient.id}`;
+    sections.push(
+      scopedClient.linked
+        ? `## Athlète de cette conversation\nCette conversation porte sur l'athlète ${label}. Utilise cet athlète par défaut pour les outils (analyze_client, generate_coaching_program, etc.) sans redemander de quel athlète il s'agit, sauf si le coach en désigne explicitement un autre.`
+        : `## Athlète de cette conversation\nCette conversation portait sur l'athlète ${label}, mais il n'est plus lié au coach : n'appelle aucun outil pour cet athlète.`,
     );
   }
 
@@ -445,59 +482,248 @@ router.post('/alerts/read-all', async (c) => {
   }
 });
 
+// ─── Conversation history helpers ─────────────────────────────────────────────
+
+const MAX_LIST_RESULTS = 200;
+const EXCERPT_LENGTH = 120;
+const TITLE_MAX = 100;
+
+function clientIdOf(row: CoachConversationRow): string | null {
+  const v = row.plugin_context?.client_id;
+  return isUuid(v) ? v : null;
+}
+
+function toDto(row: CoachConversationRow, names: Map<string, string>): CoachConversationDto {
+  const clientId = clientIdOf(row);
+  return {
+    id: row.id,
+    title: row.title,
+    client_id: clientId,
+    client_name: clientId ? (names.get(clientId) ?? null) : null,
+    created_at: row.created_at,
+    updated_at: row.updated_at,
+  };
+}
+
+function makeExcerpt(text: string): string {
+  return text.replace(/\s+/g, ' ').trim().slice(0, EXCERPT_LENGTH);
+}
+
+function internalError(c: any, where: string, err: unknown) {
+  console.error(`[coach/ai] ${where} error:`, err instanceof Error ? err.message : err);
+  return c.json({ error: 'internal_error' }, 500);
+}
+
+// ─── GET /conversations — coach conversation history ─────────────────────────
+router.get('/conversations', async (c) => {
+  const { userId: coachId } = c.get('auth');
+  const jwt = c.req.header('Authorization')!.slice(7);
+  const scope = c.req.query('scope') ?? 'all';
+  const clientIdParam = c.req.query('client_id');
+  if (scope !== 'all' && scope !== 'general' && scope !== 'client') {
+    return c.json({ error: 'invalid_scope' }, 400);
+  }
+  if (scope === 'client' && !isUuid(clientIdParam)) {
+    return c.json({ error: 'invalid_client_id' }, 400);
+  }
+  try {
+    const rows = await listCoachConversationRows(jwt, coachId);
+
+    // counts cover ALL coach conversations, independent of the filter
+    const counts: CoachConversationCounts = { all: rows.length, general: 0, by_client: {} };
+    for (const r of rows) {
+      const cid = clientIdOf(r);
+      if (cid) counts.by_client[cid] = (counts.by_client[cid] ?? 0) + 1;
+      else counts.general += 1;
+    }
+
+    const filtered = rows
+      .filter((r) => {
+        const cid = clientIdOf(r);
+        if (scope === 'general') return cid === null;
+        if (scope === 'client') return cid === clientIdParam;
+        return true;
+      })
+      .slice(0, MAX_LIST_RESULTS);
+
+    const [stats, names] = await Promise.all([
+      getConversationStats(jwt, filtered.map((r) => r.id)),
+      getClientNames(filtered.map(clientIdOf).filter((v): v is string => v !== null)),
+    ]);
+
+    const conversations: CoachConversationListItem[] = filtered.map((r) => {
+      const st = stats.get(r.id);
+      return {
+        ...toDto(r, names),
+        message_count: st?.count ?? 0,
+        excerpt: makeExcerpt(st?.firstUserMessage ?? ''),
+      };
+    });
+    return c.json({ conversations, counts });
+  } catch (err) {
+    return internalError(c, 'GET /conversations', err);
+  }
+});
+
+// ─── POST /conversations — create an (optionally athlete-scoped) conversation ─
+router.post('/conversations', async (c) => {
+  const { userId: coachId } = c.get('auth');
+  const jwt = c.req.header('Authorization')!.slice(7);
+  const body = await c.req.json<{ client_id?: unknown }>().catch(() => ({}) as { client_id?: unknown });
+  const clientId = body?.client_id ?? null;
+  if (clientId !== null && !isUuid(clientId)) return c.json({ error: 'invalid_client_id' }, 400);
+  try {
+    if (clientId && !(await isClientLinked(jwt, coachId, clientId))) {
+      return c.json({ error: 'client_not_linked' }, 403);
+    }
+    const row = await createCoachConversation(jwt, coachId, clientId);
+    const names = clientId ? await getClientNames([clientId]) : new Map<string, string>();
+    return c.json({ conversation: { ...toDto(row, names), message_count: 0 } }, 201);
+  } catch (err) {
+    return internalError(c, 'POST /conversations', err);
+  }
+});
+
+// ─── GET /conversations/:id/messages ─────────────────────────────────────────
+router.get('/conversations/:id/messages', async (c) => {
+  const { userId: coachId } = c.get('auth');
+  const jwt = c.req.header('Authorization')!.slice(7);
+  const id = c.req.param('id');
+  if (!isUuid(id)) return c.json({ error: 'not_found' }, 404);
+  try {
+    const row = await getCoachConversation(jwt, coachId, id);
+    if (!row) return c.json({ error: 'not_found' }, 404);
+    const clientId = clientIdOf(row);
+    const [messages, names] = await Promise.all([
+      getConversationMessages(jwt, id),
+      clientId ? getClientNames([clientId]) : Promise.resolve(new Map<string, string>()),
+    ]);
+    return c.json({ conversation: toDto(row, names), messages });
+  } catch (err) {
+    return internalError(c, 'GET /conversations/:id/messages', err);
+  }
+});
+
+// ─── PATCH /conversations/:id — rename ───────────────────────────────────────
+router.patch('/conversations/:id', async (c) => {
+  const { userId: coachId } = c.get('auth');
+  const jwt = c.req.header('Authorization')!.slice(7);
+  const id = c.req.param('id');
+  if (!isUuid(id)) return c.json({ error: 'not_found' }, 404);
+  const body = await c.req.json<{ title?: unknown }>().catch(() => ({}) as { title?: unknown });
+  const title = typeof body?.title === 'string' ? body.title.trim() : '';
+  if (title.length < 1 || title.length > TITLE_MAX) return c.json({ error: 'invalid_title' }, 400);
+  try {
+    const row = await setCoachConversationTitle(jwt, coachId, id, title);
+    if (!row) return c.json({ error: 'not_found' }, 404);
+    const clientId = clientIdOf(row);
+    const names = clientId ? await getClientNames([clientId]) : new Map<string, string>();
+    return c.json({ conversation: toDto(row, names) });
+  } catch (err) {
+    return internalError(c, 'PATCH /conversations/:id', err);
+  }
+});
+
+// ─── DELETE /conversations/:id ───────────────────────────────────────────────
+router.delete('/conversations/:id', async (c) => {
+  const { userId: coachId } = c.get('auth');
+  const jwt = c.req.header('Authorization')!.slice(7);
+  const id = c.req.param('id');
+  if (!isUuid(id)) return c.json({ error: 'not_found' }, 404);
+  try {
+    const deleted = await deleteCoachConversation(jwt, coachId, id);
+    if (!deleted) return c.json({ error: 'not_found' }, 404);
+    return c.body(null, 204);
+  } catch (err) {
+    return internalError(c, 'DELETE /conversations/:id', err);
+  }
+});
+
 // ─── POST /chat/stream — SSE streaming coach AI chat ─────────────────────────
 router.post(
   '/chat/stream',
   creditCheck('coach_chat'),
   creditDeduct('coach_chat'),
   async (c) => {
-    const { messages = [], conversation_id: bodyConversationId, dashboard_context } = await c.req.json<{
-      messages: Array<{ role: 'user' | 'assistant'; content: string }>;
-      conversation_id?: string;
-      dashboard_context?: DashboardContext;
-    }>();
+    const body = await c.req
+      .json<{
+        messages?: Array<{ role: 'user' | 'assistant'; content: string }>;
+        conversation_id?: string;
+        dashboard_context?: DashboardContext;
+        client_id?: unknown;
+      }>()
+      .catch(() => null);
+    if (!body) return c.json({ error: 'invalid_body' }, 400);
+    const { messages = [], conversation_id: bodyConversationId, dashboard_context, client_id: bodyClientId } = body;
 
     const auth = c.get('auth');
     const coachId = auth.userId;
     const jwt = c.req.header('Authorization')!.slice(7);
     const conversationId = bodyConversationId ?? c.req.header('X-Conversation-Id') ?? undefined;
 
-    // Fetch coach context in parallel with conversation creation
-    const [coachCtx, convo] = await Promise.all([
-      fetchCoachContext(coachId, jwt),
-      (async () => {
-        // Insert conversation directly so we can set plugin_context = {context:'coach'} (D-02)
-        const db = createUserClient(jwt);
-        if (conversationId) {
-          const { data: msgs } = await db
-            .from('ziko_ai_messages')
-            .select('role, content')
-            .eq('conversation_id', conversationId)
-            .order('created_at', { ascending: true });
-          return {
-            conversationId,
-            history: (msgs ?? []) as Array<{ role: 'user' | 'assistant'; content: string }>,
-          };
-        }
-        const { data, error } = await db
-          .from('ziko_ai_conversations')
-          .insert({ user_id: coachId, plugin_context: { context: 'coach' } })
-          .select('id')
-          .single();
-        if (error || !data) throw new Error(`Failed to create coach conversation: ${error?.message}`);
-        return { conversationId: data.id, history: [] };
-      })(),
-    ]);
+    // client_id only matters at creation time (no conversation_id yet)
+    let newClientId: string | null = null;
+    if (!conversationId && bodyClientId !== undefined && bodyClientId !== null) {
+      if (!isUuid(bodyClientId)) return c.json({ error: 'invalid_client_id' }, 400);
+      newClientId = bodyClientId;
+    }
+    if (conversationId && !isUuid(conversationId)) return c.json({ error: 'not_found' }, 404);
 
-    const systemPrompt = buildCoachSystemPrompt(coachCtx, dashboard_context);
+    let coachCtx: CoachContext;
+    let convoRow: CoachConversationRow;
+    let history: Array<{ role: 'user' | 'assistant'; content: string }>;
+    try {
+      if (newClientId && !(await isClientLinked(jwt, coachId, newClientId))) {
+        return c.json({ error: 'client_not_linked' }, 403);
+      }
+      const [ctx, setup] = await Promise.all([
+        fetchCoachContext(coachId, jwt),
+        (async () => {
+          if (conversationId) {
+            const row = await getCoachConversation(jwt, coachId, conversationId);
+            if (!row) return null;
+            return { row, history: await getConversationHistory(jwt, conversationId) };
+          }
+          return { row: await createCoachConversation(jwt, coachId, newClientId), history: [] };
+        })(),
+      ]);
+      if (!setup) return c.json({ error: 'not_found' }, 404);
+      coachCtx = ctx;
+      convoRow = setup.row;
+      history = setup.history;
+    } catch (err) {
+      return internalError(c, 'POST /chat/stream setup', err);
+    }
+
+    const scopedId = clientIdOf(convoRow);
+    let scopedClient: ScopedClient | null = null;
+    if (scopedId) {
+      const known = coachCtx.clients.find((cl) => cl.id === scopedId);
+      scopedClient = { id: scopedId, name: known?.name ?? null, linked: !!known };
+    }
+    const systemPrompt = buildCoachSystemPrompt(coachCtx, dashboard_context, scopedClient);
 
     const allMessages = [
-      ...convo.history.map((m) => ({ role: m.role as 'user' | 'assistant', content: m.content })),
+      ...history.map((m) => ({ role: m.role as 'user' | 'assistant', content: m.content })),
       ...messages,
     ];
 
     const userMsgs = messages.filter((m) => m.role === 'user');
     const lastUserMsg = userMsgs.length > 0 ? userMsgs[userMsgs.length - 1] : undefined;
+
+    // Persist the user message BEFORE the model call so a model/stream failure cannot lose it.
+    // `allMessages` was built from the history loaded above, so it is not duplicated.
+    if (lastUserMsg) {
+      const autoTitle = lastUserMsg.content.trim().slice(0, TITLE_MAX);
+      if (!convoRow.title && autoTitle) {
+        try {
+          await setCoachConversationTitle(jwt, coachId, convoRow.id, autoTitle);
+        } catch (err) {
+          console.error('[coach/ai] auto-title failed:', err instanceof Error ? err.message : err);
+        }
+      }
+      await appendMessages(convoRow.id, [{ role: 'user', content: lastUserMsg.content }], jwt);
+    }
 
     const result = streamText({
       model: AGENT_MODEL,
@@ -520,7 +746,7 @@ router.post(
       try {
         // Send conversation_id first so client can resume
         await s.write(
-          `data: ${JSON.stringify({ type: 'meta', conversation_id: convo.conversationId })}\n\n`,
+          `data: ${JSON.stringify({ type: 'meta', conversation_id: convoRow.id })}\n\n`,
         );
 
         for await (const part of result.fullStream) {
@@ -546,12 +772,12 @@ router.post(
         await s.write('data: [DONE]\n\n');
       }
 
-      // Persist messages after stream finishes
-      const toSave: Array<{ role: 'user' | 'assistant'; content: string }> = [];
-      if (lastUserMsg) toSave.push({ role: 'user', content: lastUserMsg.content });
+      // Persist the assistant reply (whatever was produced, even if the stream failed midway).
+      // MUST be awaited: the serverless function is frozen once the stream callback returns.
       const fullResponse = chunks.join('');
-      if (fullResponse) toSave.push({ role: 'assistant', content: fullResponse });
-      appendMessages(convo.conversationId, toSave, jwt);
+      if (fullResponse) {
+        await appendMessages(convoRow.id, [{ role: 'assistant', content: fullResponse }], jwt);
+      }
     });
   },
 );

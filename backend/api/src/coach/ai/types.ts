@@ -73,3 +73,36 @@ export interface CoachMetricThreshold {
   created_at: string;
   updated_at: string;
 }
+
+// ─── Conversation history (coach web UI) ───────────────────────────────────────
+
+/** Row of ziko_ai_conversations as read by the coach history module. */
+export interface CoachConversationRow {
+  id: string;
+  user_id: string;
+  title: string | null;
+  plugin_context: Record<string, unknown> | null;
+  created_at: string;
+  updated_at: string;
+}
+
+/** Public shape of a coach conversation (no list stats). */
+export interface CoachConversationDto {
+  id: string;
+  title: string | null;
+  client_id: string | null;
+  client_name: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface CoachConversationListItem extends CoachConversationDto {
+  message_count: number;
+  excerpt: string;
+}
+
+export interface CoachConversationCounts {
+  all: number;
+  general: number;
+  by_client: Record<string, number>;
+}

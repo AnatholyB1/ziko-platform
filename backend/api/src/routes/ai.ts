@@ -237,6 +237,8 @@ router.post('/chat/stream', creditCheck('chat'), creditDeduct('chat'), async (c)
     fetchUserContext(userId, userToken),
     getOrCreateConversation(userId, conversation_id, userToken),
   ]);
+  // getOrCreateConversation reads with the service role: never serve another user's conversation.
+  if (conversation_id && convo.userId !== userId) return c.json({ error: 'not_found' }, 404);
 
   const systemPrompt = buildSystemPrompt(userCtx);
 
@@ -250,9 +252,13 @@ router.post('/chat/stream', creditCheck('chat'), creditDeduct('chat'), async (c)
   const userMsgs = messages.filter((m) => m.role === 'user');
   const lastUserMsg = userMsgs.length > 0 ? userMsgs[userMsgs.length - 1] : undefined;
 
-  // Auto-title on first user message
-  if (convo.history.length === 0 && lastUserMsg) {
-    updateConversationTitle(convo.conversationId, lastUserMsg.content, userToken);
+  // Persist the user message BEFORE calling the model so a model/stream failure cannot lose it.
+  // `allMessages` was built from the history loaded above, so the message is not duplicated.
+  if (lastUserMsg) {
+    if (convo.history.length === 0) {
+      await updateConversationTitle(convo.conversationId, lastUserMsg.content, userToken);
+    }
+    await appendMessages(convo.conversationId, [{ role: 'user', content: lastUserMsg.content }], userToken);
   }
 
   const result = streamText({
@@ -311,12 +317,12 @@ router.post('/chat/stream', creditCheck('chat'), creditDeduct('chat'), async (c)
       await s.write('data: [DONE]\n\n');
     }
 
-    // Persist new messages (user + assistant) after stream finishes
-    const toSave: Array<{ role: 'user' | 'assistant'; content: string }> = [];
-    if (lastUserMsg) toSave.push({ role: 'user', content: lastUserMsg.content });
+    // Persist the assistant reply (whatever was produced, even if the stream failed midway).
+    // MUST be awaited: the serverless function is frozen once the stream callback returns.
     const fullResponse = chunks.join('');
-    if (fullResponse) toSave.push({ role: 'assistant', content: fullResponse });
-    appendMessages(convo.conversationId, toSave, userToken);
+    if (fullResponse) {
+      await appendMessages(convo.conversationId, [{ role: 'assistant', content: fullResponse }], userToken);
+    }
   });
 });
 
@@ -334,6 +340,8 @@ router.post('/chat', creditCheck('chat'), creditDeduct('chat'), async (c) => {
     fetchUserContext(userId, userToken),
     getOrCreateConversation(userId, conversation_id, userToken),
   ]);
+  // getOrCreateConversation reads with the service role: never serve another user's conversation.
+  if (conversation_id && convo.userId !== userId) return c.json({ error: 'not_found' }, 404);
 
   const systemPrompt = buildSystemPrompt(userCtx);
 
@@ -345,7 +353,7 @@ router.post('/chat', creditCheck('chat'), creditDeduct('chat'), async (c) => {
   const userMsgs2 = messages.filter((m) => m.role === 'user');
   const lastUserMsg = userMsgs2.length > 0 ? userMsgs2[userMsgs2.length - 1] : undefined;
   if (convo.history.length === 0 && lastUserMsg) {
-    updateConversationTitle(convo.conversationId, lastUserMsg.content, userToken);
+    await updateConversationTitle(convo.conversationId, lastUserMsg.content, userToken);
   }
 
   const result = await generateText({
