@@ -39,7 +39,10 @@ export async function getOrCreateConversation(
         .from('ziko_ai_messages')
         .select('role, content')
         .eq('conversation_id', conversationId)
-        .order('created_at', { ascending: true }),
+        .order('created_at', { ascending: true })
+        // Rows written before the +1 ms stagger share one created_at: 'user' > 'assistant'
+        // alphabetically, so a descending role order keeps user before assistant.
+        .order('role', { ascending: false }),
       db
         .from('ziko_ai_conversations')
         .select('user_id, plugin_context')
@@ -75,7 +78,17 @@ export async function getOrCreateConversation(
   };
 }
 
-/** Append messages to a conversation */
+/**
+ * Append messages to a conversation.
+ *
+ * Callers MUST `await` this (in streaming routes too, before the stream callback
+ * returns): on Vercel the function is frozen once the response ends, and an
+ * un-awaited insert is silently lost.
+ *
+ * Each message gets an explicit, strictly increasing `created_at` (+1 ms per
+ * message) so reload order is deterministic, and the parent conversation's
+ * `updated_at` is bumped so history lists sort by last activity.
+ */
 export async function appendMessages(
   conversationId: string,
   messages: StoredMessage[],
@@ -84,14 +97,25 @@ export async function appendMessages(
   if (messages.length === 0) return;
   const db = clientForUser(userToken);
 
-  const rows = messages.map((m) => ({
+  const base = Date.now();
+  const rows = messages.map((m, i) => ({
     conversation_id: conversationId,
     role: m.role,
     content: m.content,
+    created_at: new Date(base + i).toISOString(),
   }));
 
   const { error } = await db.from('ziko_ai_messages').insert(rows);
-  if (error) console.error('[Conversation] Failed to persist messages:', error.message);
+  if (error) {
+    console.error('[Conversation] Failed to persist messages:', error.message);
+    return;
+  }
+
+  const { error: touchError } = await db
+    .from('ziko_ai_conversations')
+    .update({ updated_at: new Date(base + messages.length - 1).toISOString() })
+    .eq('id', conversationId);
+  if (touchError) console.error('[Conversation] Failed to touch conversation:', touchError.message);
 }
 
 /** Update conversation title (auto-generated from first user message) */

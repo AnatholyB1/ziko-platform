@@ -292,7 +292,7 @@ onboardingRouter.post('/onboarding/stream', async (c) => {
     if (lastUserMsg) toSave.push({ role: 'user', content: lastUserMsg.content });
     const fullResponse = chunks.join('');
     if (fullResponse) toSave.push({ role: 'assistant', content: fullResponse });
-    appendMessages(convo.conversationId, toSave, userToken);
+    await appendMessages(convo.conversationId, toSave, userToken);
   });
 });
 
