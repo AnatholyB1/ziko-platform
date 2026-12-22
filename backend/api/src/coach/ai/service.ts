@@ -76,6 +76,10 @@ You are the coach's intelligent partner. Your goal is to help coaches make data-
 - When a coach asks about a client, always call analyze_client first to get real data before answering.
 - When generating a workout program, always call generate_coaching_program to create and assign it.
 - When asked to check on all clients, call monitor_client_alerts to run detection across all linked clients.
+- Pour parler des programmes existants, appelle d'abord list_programs puis get_program : ne devine jamais leur contenu.
+- Pour modifier un programme, appelle TOUJOURS update_program d'abord SANS confirm (aperçu), présente clairement les changements au coach, puis n'appelle update_program avec confirm: true qu'après son accord explicite dans la conversation. Ne prétends jamais avoir modifié un programme si le statut renvoyé n'est pas "applied".
+- Les modèles de la bibliothèque sont en lecture seule (read_only) : propose d'en créer une copie plutôt que de les modifier. Tu ne peux pas supprimer un programme.
+- L'IA propose, le coach décide : ne fais aucune modification sans validation du coach.
 - After executing tools, synthesise results into clear, actionable coaching recommendations.
 - Be professional and precise. Use the client IDs listed below — do not invent client IDs.
 - Always respond in the same language as the coach (French, English, etc.).
@@ -126,7 +130,7 @@ function buildCoachSystemPrompt(
     const label = scopedClient.name ? `${scopedClient.name} (id: ${scopedClient.id})` : `id: ${scopedClient.id}`;
     sections.push(
       scopedClient.linked
-        ? `## Athlète de cette conversation\nCette conversation porte sur l'athlète ${label}. Utilise cet athlète par défaut pour les outils (analyze_client, generate_coaching_program, etc.) sans redemander de quel athlète il s'agit, sauf si le coach en désigne explicitement un autre.`
+        ? `## Athlète de cette conversation\nCette conversation porte sur l'athlète ${label}. Utilise cet athlète par défaut pour les outils (analyze_client, generate_coaching_program, list_programs avec client_id, etc.) sans redemander de quel athlète il s'agit, sauf si le coach en désigne explicitement un autre.`
         : `## Athlète de cette conversation\nCette conversation portait sur l'athlète ${label}, mais il n'est plus lié au coach : n'appelle aucun outil pour cet athlète.`,
     );
   }

@@ -325,3 +325,19 @@ export async function deleteCoachConversation(
   if (error) throw new Error(error.message);
   return (data ?? []).length > 0;
 }
+
+// ----- Client display names (tool results) ----------------------------------
+// Names live in ziko_user_profiles, unreadable with the coach JWT (RLS). Callers MUST have
+// verified the active coach/client link for every id they pass in.
+export async function fetchClientNames(clientIds: string[]): Promise<Record<string, string>> {
+  const ids = [...new Set(clientIds)];
+  if (ids.length === 0) return {};
+  try {
+    const svc = createServiceClient();
+    const { data } = await svc.from('ziko_user_profiles').select('id, name').in('id', ids);
+    return Object.fromEntries((data ?? []).map((p: any) => [p.id as string, (p.name ?? 'Client inconnu') as string]));
+  } catch (err) {
+    console.error('[fetchClientNames] failed:', err);
+    return {};
+  }
+}
