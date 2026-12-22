@@ -5,4 +5,3 @@
 !.env.test.example
 .env.test
 coverage/
-.env*
