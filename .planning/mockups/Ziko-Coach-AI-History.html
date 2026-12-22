@@ -1,0 +1,605 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Ziko Coach · IA Coach avec historique (maquette)</title>
+<style>
+  :root {
+    --primary: #FF5C1A;
+    --background: #F7F6F3;
+    --surface: #FFFFFF;
+    --surface-alt: #F0EFE9;
+    --hover: #E8E6DE;
+    --border: #E2E0DA;
+    --text: #1C1A17;
+    --muted: #6B6963;
+    --danger: #EF4444;
+    --danger-hover: #DC2626;
+    --danger-subtle: #FEF2F2;
+    --success: #22C55E;
+    --font: ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+    --ease: cubic-bezier(0.25, 1, 0.5, 1);
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; }
+  body { font-family: var(--font); color: var(--text); background: #E9E7E0; font-size: 14px; line-height: 1.45; }
+  button { font: inherit; color: inherit; cursor: pointer; }
+  :focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; border-radius: 6px; }
+  .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+  svg { display: block; flex-shrink: 0; }
+
+  /* ───────── Barre de la maquette (hors produit) ───────── */
+  .stage { max-width: 1360px; margin: 0 auto; padding: 20px 24px 8px; }
+  .stage h1 { font-size: 15px; margin: 0 0 2px; }
+  .stage p { margin: 0 0 12px; color: var(--muted); font-size: 12.5px; }
+  .stage-row { display: flex; flex-wrap: wrap; gap: 6px 18px; align-items: center; margin-bottom: 8px; }
+  .seg { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+  .seg > span { font-size: 11px; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); margin-right: 2px; }
+  .seg button { background: var(--surface); border: 1px solid var(--border); border-radius: 8px; padding: 6px 10px; font-size: 12.5px; }
+  .seg button:hover { background: var(--background); }
+  .seg button[aria-pressed="true"] { border-color: var(--text); background: var(--text); color: var(--surface); }
+  .viewport { max-width: 1360px; margin: 0 auto; padding: 0 24px 28px; display: flex; justify-content: center; }
+
+  /* ───────── Cadre produit ───────── */
+  .frame { position: relative; container-type: inline-size; width: 100%; height: 780px; background: var(--background);
+    border: 1px solid var(--border); border-radius: 12px; overflow: hidden; transition: width .25s var(--ease); }
+  .frame.narrow { width: 420px; }
+  .app { position: absolute; inset: 0; display: flex; flex-direction: column; }
+
+  .topbar { height: 64px; background: var(--surface); border-bottom: 1px solid var(--border); padding: 0 24px;
+    display: flex; align-items: center; justify-content: space-between; flex-shrink: 0; gap: 12px; }
+  .topbar .ttl { display: flex; align-items: center; gap: 8px; min-width: 0; }
+  .topbar .ttl b { font-size: 18px; font-weight: 600; white-space: nowrap; }
+  .topbar .ttl span { color: var(--muted); font-size: 13.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .credits { display: inline-flex; align-items: center; gap: 8px; border: 1px solid var(--border); border-radius: 8px; padding: 6px 10px; font-size: 13px; background: var(--surface); white-space: nowrap; }
+  .credits i { font-style: normal; color: var(--muted); }
+
+  .body { flex: 1; min-height: 0; display: flex; position: relative; }
+
+  /* ───────── Historique ───────── */
+  .history { width: 320px; flex-shrink: 0; background: var(--surface-alt); border-right: 1px solid var(--border);
+    display: flex; flex-direction: column; min-height: 0; position: relative; }
+  .h-top { padding: 16px 16px 12px; display: flex; flex-direction: column; gap: 12px; position: relative; }
+  .btn-primary { width: 100%; display: inline-flex; align-items: center; justify-content: center; gap: 8px; background: var(--primary); color: var(--surface);
+    border: 0; border-radius: 8px; min-height: 44px; font-weight: 600; font-size: 14px; transition: opacity .15s var(--ease); }
+  .btn-primary:hover { opacity: .92; }
+  .btn-primary:active { opacity: .85; }
+  .btn-primary[disabled] { opacity: .4; cursor: not-allowed; }
+  .btn-ghost { background: transparent; border: 1px solid var(--border); border-radius: 8px; padding: 8px 12px; min-height: 40px; font-size: 13.5px; }
+  .btn-ghost:hover { background: var(--background); }
+
+  .tabs { display: flex; gap: 4px; background: var(--hover); border-radius: 10px; padding: 3px; }
+  .tab { flex: 1; border: 0; background: transparent; border-radius: 8px; min-height: 34px; font-size: 13px; color: var(--muted);
+    display: inline-flex; align-items: center; justify-content: center; gap: 6px; padding: 0 8px; transition: background .15s var(--ease), color .15s var(--ease); white-space: nowrap; }
+  .tab:hover { color: var(--text); }
+  .tab[aria-pressed="true"] { background: var(--surface); color: var(--text); font-weight: 600; box-shadow: 0 1px 2px rgba(28,26,23,.08); }
+  .tab .n { font-size: 11.5px; color: var(--muted); font-weight: 400; }
+
+  .chip-active { display: inline-flex; align-items: center; gap: 8px; align-self: flex-start; background: var(--surface); border: 1px solid var(--border);
+    border-radius: 999px; padding: 4px 6px 4px 4px; font-size: 13px; }
+  .chip-active button { border: 0; background: transparent; width: 22px; height: 22px; border-radius: 50%; display: grid; place-items: center; color: var(--muted); }
+  .chip-active button:hover { background: var(--surface-alt); color: var(--text); }
+
+  .list { flex: 1; min-height: 0; overflow-y: auto; padding: 0 8px 16px; }
+  .grp { font-size: 11.5px; text-transform: uppercase; letter-spacing: .07em; color: var(--muted); font-weight: 600; padding: 14px 10px 6px; }
+  .item { position: relative; border-radius: 10px; border: 1px solid transparent; padding: 10px 40px 10px 10px; margin-bottom: 2px; cursor: pointer;
+    transition: background .15s var(--ease); display: block; width: 100%; text-align: left; background: transparent; }
+  .item:hover { background: var(--hover); }
+  .item[aria-current="true"] { background: var(--surface); border-color: var(--border); box-shadow: 0 0 0 1px rgba(255,92,26,.5), 0 1px 3px rgba(28,26,23,.06); }
+  .item .r1 { display: flex; align-items: baseline; gap: 8px; }
+  .item .t { font-weight: 600; font-size: 13.5px; flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .item .when { font-size: 12px; color: var(--muted); flex-shrink: 0; }
+  .item .ex { color: var(--muted); font-size: 12.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; margin: 1px 0 6px; }
+  .item-wrap { position: relative; }
+  .kebab { position: absolute; right: 6px; top: 8px; width: 28px; height: 28px; border: 0; background: transparent; border-radius: 8px; display: grid; place-items: center; color: var(--muted); opacity: 0; transition: opacity .15s var(--ease); }
+  .item-wrap:hover .kebab, .kebab:focus-visible, .kebab[aria-expanded="true"], .item-wrap:focus-within .kebab { opacity: 1; }
+  .kebab:hover { background: var(--surface); color: var(--text); }
+  @media (hover: none) { .kebab { opacity: 1; } }
+
+  .menu { position: absolute; z-index: 30; background: var(--surface); border: 1px solid var(--border); border-radius: 10px; padding: 4px;
+    box-shadow: 0 8px 24px rgba(28,26,23,.12); min-width: 188px; }
+  .menu button { width: 100%; display: flex; align-items: center; gap: 10px; border: 0; background: transparent; padding: 9px 10px; border-radius: 7px; font-size: 13.5px; text-align: left; min-height: 38px; }
+  .menu button:hover { background: var(--background); }
+  .menu .danger { color: var(--danger-hover); }
+  .menu .danger:hover { background: var(--danger-subtle); }
+
+  .rename { display: flex; gap: 6px; margin-bottom: 6px; }
+  .rename input { flex: 1; min-width: 0; border: 1px solid var(--primary); border-radius: 8px; padding: 6px 8px; font: inherit; font-weight: 600; font-size: 13.5px; background: var(--surface); }
+  .rename input:focus { outline: 2px solid rgba(255,92,26,.35); outline-offset: 0; }
+  .mini { border: 1px solid var(--border); background: var(--surface); border-radius: 8px; width: 32px; display: grid; place-items: center; }
+  .mini.ok { background: var(--text); border-color: var(--text); color: var(--surface); }
+
+  .confirm { background: var(--danger-subtle); border: 1px solid rgba(239,68,68,.3); border-radius: 10px; padding: 10px; margin-bottom: 2px; }
+  .confirm p { margin: 0 0 8px; font-size: 13px; }
+  .confirm .row { display: flex; gap: 8px; }
+  .confirm .row button { flex: 1; min-height: 36px; border-radius: 8px; border: 1px solid var(--border); background: var(--surface); font-size: 13px; }
+  .confirm .row .del { background: var(--danger); border-color: var(--danger); color: var(--surface); font-weight: 600; }
+  .confirm .row .del:hover { background: var(--danger-hover); }
+
+  /* Pastille de périmètre : toujours un libellé, jamais la couleur seule */
+  .scope { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; color: var(--text); background: var(--surface-alt); border: 1px solid var(--border);
+    border-radius: 999px; padding: 2px 9px 2px 3px; max-width: 100%; }
+  .item[aria-current="true"] .scope { background: var(--background); }
+  .scope.gen { padding-left: 8px; background: transparent; }
+  .scope span.nm { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .av { width: 20px; height: 20px; border-radius: 50%; background: var(--text); color: var(--surface); font-size: 9.5px; font-weight: 700; letter-spacing: .02em; display: grid; place-items: center; flex-shrink: 0; }
+  .av.lg { width: 32px; height: 32px; font-size: 12px; }
+  .av.sm { width: 18px; height: 18px; font-size: 8.5px; }
+
+  /* Popovers (en ligne, pas de modale) */
+  .pop { position: absolute; z-index: 40; left: 16px; right: 16px; background: var(--surface); border: 1px solid var(--border); border-radius: 12px;
+    box-shadow: 0 12px 32px rgba(28,26,23,.14); padding: 12px; display: flex; flex-direction: column; gap: 10px; }
+  .pop h3 { margin: 0; font-size: 13px; }
+  .pop .sub { margin: -6px 0 0; font-size: 12.5px; color: var(--muted); }
+  .search { display: flex; align-items: center; gap: 8px; border: 1px solid var(--border); background: var(--background); border-radius: 8px; padding: 0 10px; min-height: 38px; }
+  .search:focus-within { border-color: var(--primary); box-shadow: 0 0 0 2px rgba(255,92,26,.25); }
+  .search input { flex: 1; border: 0; background: transparent; font: inherit; min-width: 0; outline: none; padding: 8px 0; }
+  .opts { display: flex; flex-direction: column; gap: 2px; max-height: 232px; overflow-y: auto; }
+  .opt { flex-shrink: 0; display: flex; align-items: center; gap: 10px; text-align: left; border: 1px solid transparent; background: transparent; border-radius: 8px; padding: 8px; min-height: 44px; width: 100%; }
+  .opt:hover { background: var(--background); }
+  .opt[aria-checked="true"] { border-color: var(--text); background: var(--background); }
+  .opt .tx { flex: 1; min-width: 0; }
+  .opt .tx b { display: block; font-size: 13.5px; font-weight: 600; }
+  .opt .tx small { color: var(--muted); font-size: 12px; }
+  .opt .cnt { font-size: 12px; color: var(--muted); }
+  .opt .ico { width: 32px; height: 32px; border-radius: 50%; border: 1px dashed var(--muted); display: grid; place-items: center; color: var(--muted); flex-shrink: 0; }
+  .opt .tick { color: var(--text); width: 16px; }
+  .sep { height: 1px; background: var(--border); margin: 2px 0; }
+  .none { color: var(--muted); font-size: 13px; padding: 10px 8px; }
+
+  /* États vides */
+  .empty { padding: 28px 16px; text-align: center; display: flex; flex-direction: column; align-items: center; gap: 10px; }
+  .empty h4 { margin: 0; font-size: 14.5px; }
+  .empty p { margin: 0; color: var(--muted); font-size: 13px; max-width: 250px; }
+  .empty .btn-ghost { background: var(--surface); }
+
+  /* ───────── Chat ───────── */
+  .chat { flex: 1; min-width: 0; display: flex; flex-direction: column; min-height: 0; background: var(--background); }
+  .c-head { background: var(--surface); border-bottom: 1px solid var(--border); padding: 12px 24px; display: flex; align-items: center; gap: 12px; flex-shrink: 0; }
+  .c-head .info { flex: 1; min-width: 0; }
+  .c-head h2 { margin: 0; font-size: 15px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .c-head .meta { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-top: 4px; color: var(--muted); font-size: 12.5px; }
+  .c-head .scope { font-size: 12.5px; }
+  .hist-btn { display: none; align-items: center; gap: 8px; border: 1px solid var(--border); background: var(--surface); border-radius: 8px; min-height: 40px; padding: 0 12px; font-size: 13.5px; flex-shrink: 0; }
+  .hist-btn:hover { background: var(--background); }
+  .icon-btn { width: 40px; height: 40px; border: 1px solid var(--border); background: var(--surface); border-radius: 8px; display: grid; place-items: center; color: var(--muted); position: relative; }
+  .icon-btn:hover { color: var(--text); background: var(--background); }
+  .msgs { flex: 1; overflow-y: auto; padding: 24px; min-height: 0; }
+  .msgs-in { max-width: 760px; margin: 0 auto; }
+  .u { display: flex; justify-content: flex-end; margin-bottom: 12px; }
+  .u div { background: var(--surface-alt); border-radius: 16px 4px 16px 16px; padding: 8px 16px; max-width: 640px; font-size: 14px; }
+  .a { display: flex; gap: 12px; align-items: flex-start; margin-bottom: 12px; }
+  .a .z { width: 32px; height: 32px; border-radius: 50%; background: var(--primary); color: var(--surface); font-weight: 700; font-size: 14px; display: grid; place-items: center; flex-shrink: 0; }
+  .a .bub { background: var(--surface); border: 1px solid var(--border); border-radius: 4px 16px 16px 16px; padding: 8px 16px; max-width: 640px; font-size: 14px; line-height: 1.6; white-space: pre-wrap; }
+  .day { text-align: center; color: var(--muted); font-size: 12px; margin: 4px 0 16px; }
+  .composer { border-top: 1px solid var(--border); background: var(--surface); padding: 16px 24px; flex-shrink: 0; }
+  .composer-in { max-width: 760px; margin: 0 auto; display: flex; gap: 12px; align-items: flex-end; }
+  .composer textarea { flex: 1; background: var(--background); border: 1px solid var(--border); border-radius: 8px; padding: 10px 16px; font: inherit; min-height: 44px; resize: none; }
+  .composer textarea:focus { outline: 2px solid rgba(255,92,26,.45); border-color: var(--primary); }
+  .send { width: 40px; height: 40px; border-radius: 8px; border: 0; background: var(--primary); color: var(--surface); display: grid; place-items: center; }
+  .send[disabled] { opacity: .4; cursor: not-allowed; }
+  .hint { max-width: 760px; margin: 8px auto 0; color: var(--muted); font-size: 12px; display: flex; gap: 6px; align-items: center; }
+
+  /* Écran de départ (nouvelle conversation) */
+  .start { max-width: 520px; margin: 0 auto; height: 100%; display: flex; flex-direction: column; justify-content: center; gap: 18px; }
+  .start h2 { margin: 0; font-size: 18px; }
+  .start p { margin: 4px 0 0; color: var(--muted); font-size: 13.5px; }
+  .start .opts { max-height: none; }
+  .chips { display: flex; flex-wrap: wrap; gap: 8px; }
+  .chips button { background: var(--surface); border: 1px solid var(--border); border-radius: 8px; padding: 0 12px; min-height: 44px; font-size: 13.5px; }
+  .chips button:hover { background: var(--background); }
+
+  /* ───────── Responsive : l'historique devient un tiroir ───────── */
+  .scrim { display: none; }
+  @container (max-width: 860px) {
+    .history { position: absolute; left: 0; top: 0; bottom: 0; z-index: 50; width: min(340px, 88%); transform: translateX(-102%);
+      visibility: hidden; transition: transform .22s var(--ease), visibility 0s linear .22s; }
+    .history.open { transform: none; visibility: visible; transition-delay: 0s; box-shadow: 0 0 40px rgba(28,26,23,.2); }
+    .scrim { position: absolute; inset: 0; background: rgba(28,26,23,.35); z-index: 45; opacity: 0; pointer-events: none; transition: opacity .2s var(--ease); display: block; }
+    .scrim.show { opacity: 1; pointer-events: auto; }
+    .hist-btn { display: inline-flex; }
+    .topbar { padding: 0 16px; }
+    .topbar .ttl span { display: none; }
+    .c-head, .msgs, .composer { padding-left: 16px; padding-right: 16px; }
+    .drawer-close { display: grid !important; }
+    .h-top { padding-top: 56px; }
+  }
+  @container (max-width: 520px) {
+    .c-head { flex-wrap: wrap; row-gap: 10px; }
+    .hist-btn { flex-basis: 100%; justify-content: center; }
+  }
+  .drawer-close { display: none; position: absolute; right: 12px; top: 12px; width: 36px; height: 36px; border: 1px solid var(--border); background: var(--surface); border-radius: 8px; place-items: center; z-index: 2; }
+
+  @media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
+
+  /* ───────── Notes d'implémentation ───────── */
+  .notes { max-width: 1360px; margin: 0 auto; padding: 0 24px 48px; display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 24px; }
+  .notes section { border-top: 1px solid #CFCCC2; padding-top: 12px; }
+  .notes h3 { margin: 0 0 6px; font-size: 13px; }
+  .notes ul { margin: 0; padding-left: 18px; color: #3d3a35; font-size: 12.5px; }
+  .notes li { margin-bottom: 4px; }
+  code { background: var(--surface-alt); padding: 1px 5px; border-radius: 4px; font-size: 12px; }
+</style>
+</head>
+<body>
+
+<div class="stage">
+  <h1>IA Coach : historique, nouvelle conversation, périmètre athlète ou général</h1>
+  <p>Maquette interactive de la page <code>/coach/ai</code>. Les boutons ci-dessous règlent l'état affiché ; tout ce qui est dans le cadre se manipule.</p>
+  <div class="stage-row">
+    <div class="seg" id="states"><span>État</span></div>
+    <div class="seg" id="widths"><span>Largeur</span></div>
+  </div>
+</div>
+
+<div class="viewport">
+  <div class="frame" id="frame">
+    <div class="app">
+      <header class="topbar">
+        <div class="ttl">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#FF5C1A" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3l1.8 4.9L19 9.7l-4.2 3.1L16 18l-4-3-4 3 1.2-5.2L5 9.7l5.2-1.8z"/></svg>
+          <b>IA Coach</b><span>Votre assistant coaching</span>
+        </div>
+        <div class="credits"><b>42</b><i>crédits</i></div>
+      </header>
+      <div class="body">
+        <div class="scrim" id="scrim"></div>
+        <aside class="history" id="history" aria-label="Historique des conversations"></aside>
+        <section class="chat" id="chat"></section>
+      </div>
+    </div>
+  </div>
+</div>
+
+<div class="notes">
+  <section>
+    <h3>Décisions de design</h3>
+    <ul>
+      <li>Historique à gauche, 320 px, fond <code>surface-alt</code> : second niveau neutre, le chat reste sur <code>background</code>.</li>
+      <li>Le périmètre est un libellé (initiales + nom, ou « Général »), jamais la couleur seule.</li>
+      <li>Orange réservé à l'action principale, à la sélection courante et au champ actif.</li>
+      <li>Aucune modale : création, filtre, renommage et suppression sont en ligne. Le tiroir mobile est le seul calque.</li>
+      <li>Le périmètre se choisit à la création et reste fixe : l'IA charge les données de cet athlète, changer en cours de route mélangerait les contextes.</li>
+    </ul>
+  </section>
+  <section>
+    <h3>Données (sans migration)</h3>
+    <ul>
+      <li>Conversation coach : <code>plugin_context = { context: 'coach', client_id?: uuid }</code>. Absence de <code>client_id</code> = Général.</li>
+      <li>Titre : déjà généré à partir du premier message, éditable via PATCH.</li>
+      <li><code>updated_at</code> mis à jour à chaque enregistrement de message (sert au tri et aux groupes de dates).</li>
+      <li>Compteurs du filtre : un seul GET, groupé côté serveur.</li>
+    </ul>
+  </section>
+  <section>
+    <h3>API à ajouter</h3>
+    <ul>
+      <li><code>GET /coach/ai/conversations?scope=all|general|client&amp;client_id=</code></li>
+      <li><code>GET /coach/ai/conversations/:id/messages</code></li>
+      <li><code>POST /coach/ai/conversations</code> avec <code>client_id?</code></li>
+      <li><code>PATCH</code> (titre) et <code>DELETE /coach/ai/conversations/:id</code></li>
+      <li>Vérifier que <code>client_id</code> appartient bien à un lien actif du coach avant de charger ses données.</li>
+    </ul>
+  </section>
+</div>
+
+<script>
+(function () {
+  const $ = (s, r = document) => r.querySelector(s);
+  const ICON = {
+    plus: '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>',
+    search: '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#6B6963" stroke-width="2" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/></svg>',
+    chev: '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9l6 6 6-6"/></svg>',
+    more: '<svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor"><circle cx="5" cy="12" r="1.7"/><circle cx="12" cy="12" r="1.7"/><circle cx="19" cy="12" r="1.7"/></svg>',
+    edit: '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M4 20h4L19 9l-4-4L4 16z"/></svg>',
+    trash: '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M4 7h16M10 11v6M14 11v6M6 7l1 12h10l1-12M9 7V4h6v3"/></svg>',
+    x: '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg>',
+    check: '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>',
+    spark: '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l1.8 4.9L19 9.7l-4.2 3.1L16 18l-4-3-4 3 1.2-5.2L5 9.7l5.2-1.8z"/></svg>',
+    hist: '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12a9 9 0 1 0 3-6.7M3 4v5h5M12 8v4l3 2"/></svg>',
+    send: '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14M13 6l6 6-6 6"/></svg>',
+    info: '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="9"/><path d="M12 11v5M12 8h.01"/></svg>',
+  };
+
+  const ATHLETES = [
+    { id: 'axelle', name: 'Axelle Charrier', ini: 'AC' },
+    { id: 'julien', name: 'Julien Martin', ini: 'JM' },
+    { id: 'sarah', name: 'Sarah Benali', ini: 'SB' },
+    { id: 'hugo', name: 'Hugo Lefèvre', ini: 'HL' },
+    { id: 'camille', name: 'Camille Roux', ini: 'CR' },
+  ];
+  const ath = id => ATHLETES.find(a => a.id === id);
+
+  const SEED = [
+    { id: 'c1', title: "Programme d'Axelle : reprise force", scope: 'axelle', grp: 'Aujourd\'hui', when: '06:45', count: 6,
+      q: "J'ai créé un programme pour Axelle, il n'est pas encore assigné. Elle veut faire une reprise en force, 4 séances par semaine.",
+      a: "Parfait. Avant d'assigner, voici ce que je retiens de ses 14 derniers jours : 3 séances sur 4 prévues, charge en squat stable à 62,5 kg, sommeil moyen de 6 h 40.\n\nJe te propose de démarrer à 4 séances avec une semaine 1 allégée de 10 % sur les volumes. Je prépare le brouillon ?" },
+    { id: 'c2', title: 'Alertes de la semaine', scope: null, grp: "Aujourd'hui", when: '06:39', count: 4,
+      q: 'Quels clients demandent mon attention cette semaine ?',
+      a: "Trois signaux sortent du lot : Julien Martin n'a pas séance depuis 9 jours, Sarah Benali a une baisse d'humeur sur 4 jours, Axelle Charrier n'a pas de mesure depuis 5 semaines." },
+    { id: 'c3', title: 'Adapter le Push/Pull pour Julien', scope: 'julien', grp: 'Cette semaine', when: 'Lun.', count: 8,
+      q: 'Adapte le programme Push/Pull pour Julien, il reprend après une blessure à l\'épaule.',
+      a: "Je remplace le développé militaire par un développé haltères neutre et je retire les dips pendant 3 semaines. Les volumes de dos restent inchangés." },
+    { id: 'c4', title: 'Idées de séances en groupe', scope: null, grp: 'Cette semaine', when: 'Dim.', count: 2,
+      q: 'Donne-moi 3 formats de séance en groupe de 45 minutes.',
+      a: "1. Circuit 5 postes, 40 s d'effort pour 20 s de transition.\n2. EMOM 20 minutes en binômes.\n3. Force en escalier : 5-4-3-2-1 sur deux mouvements." },
+    { id: 'c5', title: 'Bilan de novembre, Sarah', scope: 'sarah', grp: 'Plus ancien', when: '12 déc.', count: 6,
+      q: 'Fais-moi le bilan du mois pour Sarah.',
+      a: "Assiduité à 88 %, poids stable, tour de taille en baisse de 2 cm. Point d'attention : l'humeur chute les semaines de forte charge." },
+    { id: 'c6', title: "Modifier un template importé", scope: null, grp: 'Plus ancien', when: '24 mai', count: 2,
+      q: "Salut, j'ai besoin de modifier mon template que j'ai importé.",
+      a: "Bien sûr. Dis-moi quel template et ce que tu veux changer : exercices, séries, ou répartition sur la semaine." },
+  ];
+
+  const S = {
+    convs: [], filter: { kind: 'all', athlete: null }, active: 'c1',
+    newOpen: false, newScope: 'general', newQuery: '',
+    athOpen: false, athQuery: '',
+    menu: null, renaming: null, confirming: null, drawer: false,
+  };
+  const reset = () => Object.assign(S, {
+    convs: SEED.map(c => ({ ...c })), filter: { kind: 'all', athlete: null }, active: 'c1',
+    newOpen: false, newScope: 'general', newQuery: '', athOpen: false, athQuery: '',
+    menu: null, renaming: null, confirming: null, drawer: false,
+  });
+
+  const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+  const countFor = id => S.convs.filter(c => c.scope === id).length;
+  const scopePill = (scope, big) => {
+    if (!scope) return `<span class="scope gen">${ICON.spark}<span class="nm">Général</span></span>`;
+    const a = ath(scope);
+    return `<span class="scope"><span class="av ${big ? '' : 'sm'}">${a.ini}</span><span class="nm">${esc(a.name)}</span></span>`;
+  };
+  const filtered = () => S.convs.filter(c =>
+    S.filter.kind === 'all' ? true :
+    S.filter.kind === 'general' ? !c.scope :
+    c.scope === S.filter.athlete);
+
+  function athleteOptions(query, selectedId, mode) {
+    const q = query.trim().toLowerCase();
+    const rows = ATHLETES.filter(a => !q || a.name.toLowerCase().includes(q));
+    if (!rows.length) return `<div class="none">Aucun athlète ne correspond à « ${esc(query)} ».</div>`;
+    return rows.map(a => `
+      <button class="opt" role="${mode === 'new' ? 'radio' : 'option'}" aria-checked="${selectedId === a.id}" data-act="${mode === 'new' ? 'new-pick' : 'ath-pick'}" data-id="${a.id}">
+        <span class="av lg">${a.ini}</span>
+        <span class="tx"><b>${esc(a.name)}</b><small>${countFor(a.id) ? countFor(a.id) + ' conversation' + (countFor(a.id) > 1 ? 's' : '') : 'Aucune conversation'}</small></span>
+        <span class="tick">${selectedId === a.id ? ICON.check : ''}</span>
+      </button>`).join('');
+  }
+
+  /* ───────── Historique ───────── */
+  function renderHistory() {
+    const h = $('#history');
+    const list = filtered();
+    const total = S.convs.length;
+    const gen = S.convs.filter(c => !c.scope).length;
+    const sel = S.filter.athlete ? ath(S.filter.athlete) : null;
+
+    let top = `
+      <button class="drawer-close" data-act="drawer-close" aria-label="Fermer l'historique">${ICON.x}</button>
+      <div class="h-top">
+        <button class="btn-primary" data-act="new-toggle" aria-expanded="${S.newOpen}" aria-haspopup="dialog">${ICON.plus} Nouvelle conversation</button>
+        <div class="tabs" role="group" aria-label="Filtrer par périmètre">
+          <button class="tab" data-act="tab" data-k="all" aria-pressed="${S.filter.kind === 'all'}">Tous <span class="n">${total}</span></button>
+          <button class="tab" data-act="tab" data-k="general" aria-pressed="${S.filter.kind === 'general'}">Général <span class="n">${gen}</span></button>
+          <button class="tab" data-act="ath-toggle" aria-pressed="${S.filter.kind === 'athlete'}" aria-expanded="${S.athOpen}" aria-haspopup="listbox">Athlète ${ICON.chev}</button>
+        </div>
+        ${sel ? `<div class="chip-active"><span class="av">${sel.ini}</span>${esc(sel.name)}<button data-act="ath-clear" aria-label="Retirer le filtre ${esc(sel.name)}">${ICON.x}</button></div>` : ''}
+      </div>`;
+
+    let pops = '';
+    if (S.newOpen) {
+      const q = S.newQuery.trim().toLowerCase();
+      const showGen = !q || 'général'.includes(q);
+      pops += `
+        <div class="pop" style="top:68px" role="dialog" aria-label="Nouvelle conversation">
+          <h3>Sur quoi porte cette conversation ?</h3>
+          <p class="sub">L'IA charge les données de l'athlète choisi. Le périmètre ne change plus ensuite.</p>
+          <label class="search">${ICON.search}<span class="sr-only">Rechercher un athlète</span><input id="newq" placeholder="Rechercher un athlète" value="${esc(S.newQuery)}" autocomplete="off"></label>
+          <div class="opts" role="radiogroup" aria-label="Périmètre">
+            ${showGen ? `<button class="opt" role="radio" aria-checked="${S.newScope === 'general'}" data-act="new-pick" data-id="general">
+              <span class="ico">${ICON.spark}</span><span class="tx"><b>Général</b><small>Alertes, idées, questions transverses</small></span>
+              <span class="tick">${S.newScope === 'general' ? ICON.check : ''}</span></button><div class="sep"></div>` : ''}
+            ${athleteOptions(S.newQuery, S.newScope, 'new')}
+          </div>
+          <button class="btn-primary" data-act="new-start">Commencer${S.newScope !== 'general' ? ' avec ' + esc(ath(S.newScope).name.split(' ')[0]) : ''}</button>
+        </div>`;
+    }
+    if (S.athOpen) {
+      pops += `
+        <div class="pop" style="top:116px" role="dialog" aria-label="Filtrer par athlète">
+          <label class="search">${ICON.search}<span class="sr-only">Rechercher un athlète</span><input id="athq" placeholder="Rechercher un athlète" value="${esc(S.athQuery)}" autocomplete="off"></label>
+          <div class="opts" role="listbox" aria-label="Athlètes">${athleteOptions(S.athQuery, S.filter.athlete, 'filter')}</div>
+        </div>`;
+    }
+
+    let body = '';
+    if (!total) {
+      body = `<div class="empty">
+        <h4>Aucune conversation pour l'instant</h4>
+        <p>Elles apparaîtront ici dès votre premier message, classées par date.</p></div>`;
+    } else if (!list.length) {
+      const who = sel ? sel.name : 'ce périmètre';
+      body = `<div class="empty">
+        <h4>${sel ? 'Aucune conversation avec ' + esc(sel.name) : 'Aucune conversation générale'}</h4>
+        <p>Démarrez-en une : l'IA aura accès à ${sel ? 'ses séances, mesures et notes' : 'vos alertes et vos clients'}.</p>
+        <button class="btn-ghost" data-act="new-from-filter">${ICON.plus.replace('width="18" height="18"', 'width="14" height="14"')} Nouvelle conversation${sel ? ' sur ' + esc(sel.name.split(' ')[0]) : ''}</button></div>`;
+    } else {
+      const order = ["Aujourd'hui", 'Cette semaine', 'Plus ancien'];
+      order.forEach(g => {
+        const rows = list.filter(c => c.grp === g);
+        if (!rows.length) return;
+        body += `<div class="grp">${g}</div>` + rows.map(rowHTML).join('');
+      });
+    }
+    h.innerHTML = top + pops + `<div class="list" id="list">${body}</div>`;
+    const nq = $('#newq'); if (nq && S._focus === 'newq') { nq.focus(); nq.setSelectionRange(nq.value.length, nq.value.length); }
+    const aq = $('#athq'); if (aq && S._focus === 'athq') { aq.focus(); aq.setSelectionRange(aq.value.length, aq.value.length); }
+    S._focus = null;
+    h.classList.toggle('open', S.drawer);
+    $('#scrim').classList.toggle('show', S.drawer);
+  }
+
+  function rowHTML(c) {
+    if (S.confirming === c.id) {
+      return `<div class="confirm" role="alertdialog" aria-label="Confirmer la suppression">
+        <p><b>Supprimer « ${esc(c.title)} » ?</b><br>Les ${c.count} messages seront effacés, c'est définitif.</p>
+        <div class="row"><button data-act="del-cancel">Annuler</button><button class="del" data-act="del-ok" data-id="${c.id}">Supprimer</button></div></div>`;
+    }
+    const menu = S.menu === c.id ? `
+      <div class="menu" style="right:6px; top:38px" role="menu">
+        <button role="menuitem" data-act="rename" data-id="${c.id}">${ICON.edit} Renommer</button>
+        <button role="menuitem" class="danger" data-act="del" data-id="${c.id}">${ICON.trash} Supprimer</button>
+      </div>` : '';
+    if (S.renaming === c.id) {
+      return `<div class="item-wrap"><div class="item" aria-current="${S.active === c.id}" style="cursor:default">
+        <div class="rename"><input id="renameInput" value="${esc(c.title)}" aria-label="Nouveau titre" maxlength="100">
+          <button class="mini ok" data-act="rename-ok" data-id="${c.id}" aria-label="Valider">${ICON.check}</button>
+          <button class="mini" data-act="rename-cancel" aria-label="Annuler">${ICON.x}</button></div>
+        ${scopePill(c.scope)}</div></div>`;
+    }
+    return `<div class="item-wrap">
+      <button class="item" data-act="open" data-id="${c.id}" aria-current="${S.active === c.id}">
+        <div class="r1"><span class="t">${esc(c.title)}</span><span class="when">${c.when}</span></div>
+        <div class="ex">${esc(c.q)}</div>
+        ${scopePill(c.scope)}
+      </button>
+      <button class="kebab" data-act="menu" data-id="${c.id}" aria-label="Actions pour ${esc(c.title)}" aria-expanded="${S.menu === c.id}" aria-haspopup="menu">${ICON.more}</button>
+      ${menu}
+    </div>`;
+  }
+
+  /* ───────── Chat ───────── */
+  function renderChat() {
+    const c = S.convs.find(x => x.id === S.active);
+    const el = $('#chat');
+    const histBtn = `<button class="hist-btn" data-act="drawer-open" aria-label="Ouvrir l'historique">${ICON.hist} Historique <span style="color:var(--muted)">${S.convs.length}</span></button>`;
+
+    if (!c) {
+      const pick = S.newScope;
+      el.innerHTML = `
+        <div class="c-head">${histBtn}<div class="info"><h2>Nouvelle conversation</h2></div></div>
+        <div class="msgs"><div class="start">
+          <div><h2>Commencez une conversation</h2><p>Choisissez d'abord ce dont vous voulez parler. Vous pourrez retrouver l'échange dans l'historique.</p></div>
+          <div class="opts" role="radiogroup" aria-label="Périmètre">
+            <button class="opt" role="radio" aria-checked="${pick === 'general'}" data-act="new-pick" data-id="general"><span class="ico">${ICON.spark}</span><span class="tx"><b>Général</b><small>Alertes, idées, questions transverses</small></span><span class="tick">${pick === 'general' ? ICON.check : ''}</span></button>
+            ${ATHLETES.slice(0, 3).map(a => `<button class="opt" role="radio" aria-checked="${pick === a.id}" data-act="new-pick" data-id="${a.id}"><span class="av lg">${a.ini}</span><span class="tx"><b>${esc(a.name)}</b><small>Séances, mesures et notes de l'athlète</small></span><span class="tick">${pick === a.id ? ICON.check : ''}</span></button>`).join('')}
+          </div>
+          <div class="chips"><button data-act="chip">Analyser un client</button><button data-act="chip">Générer un programme</button><button data-act="chip">Voir les alertes</button></div>
+        </div></div>
+        ${composer(pick)}`;
+      return;
+    }
+    const sc = c.scope ? ath(c.scope) : null;
+    el.innerHTML = `
+      <div class="c-head">
+        ${histBtn}
+        <div class="info">
+          <h2>${esc(c.title)}</h2>
+          <div class="meta">${scopePill(c.scope, true)}<span>${c.count} messages</span><span aria-hidden="true">·</span><span>${c.grp === "Aujourd'hui" ? "Aujourd'hui à " + c.when : c.when}</span></div>
+        </div>
+        <button class="icon-btn" data-act="head-new" aria-label="Nouvelle conversation" title="Nouvelle conversation">${ICON.plus}</button>
+      </div>
+      <div class="msgs"><div class="msgs-in">
+        <div class="day">${c.grp === "Aujourd'hui" ? "Aujourd'hui" : c.when}</div>
+        <div class="u"><div>${esc(c.q)}</div></div>
+        <div class="a"><div class="z">Z</div><div class="bub">${esc(c.a)}</div></div>
+      </div></div>
+      ${composer(c.scope || 'general')}`;
+  }
+  function composer(scope) {
+    const name = scope && scope !== 'general' ? ath(scope).name.split(' ')[0] : null;
+    return `<div class="composer"><div class="composer-in">
+      <label for="chat-input" class="sr-only">Message à l'IA Coach</label>
+      <textarea id="chat-input" rows="1" placeholder="${name ? 'Posez une question sur ' + esc(name) + '...' : 'Posez une question à votre IA Coach...'}"></textarea>
+      <button class="send" aria-label="Envoyer" disabled>${ICON.send}</button></div>
+      ${name ? `<div class="hint">${ICON.info}<span>L'IA lit les séances, mesures et notes de ${esc(ath(scope).name)}.</span></div>` : ''}</div>`;
+  }
+
+  const render = () => { renderHistory(); renderChat(); };
+
+  /* ───────── Interactions ───────── */
+  document.addEventListener('click', e => {
+    const t = e.target.closest('[data-act]');
+    const inFrame = e.target.closest('#frame');
+    if (!t) {
+      if (inFrame && (S.menu || S.athOpen)) {
+        if (!e.target.closest('.menu') && !e.target.closest('.pop')) { S.menu = null; S.athOpen = false; render(); }
+      }
+      return;
+    }
+    const id = t.dataset.id;
+    switch (t.dataset.act) {
+      case 'open': S.active = id; S.menu = null; S.drawer = false; break;
+      case 'tab': S.filter = { kind: t.dataset.k, athlete: null }; S.athOpen = false; S.newOpen = false; break;
+      case 'ath-toggle': S.athOpen = !S.athOpen; S.newOpen = false; S.athQuery = ''; S._focus = 'athq'; break;
+      case 'ath-pick': S.filter = { kind: 'athlete', athlete: id }; S.athOpen = false; break;
+      case 'ath-clear': S.filter = { kind: 'all', athlete: null }; break;
+      case 'new-toggle': S.newOpen = !S.newOpen; S.athOpen = false; S.newQuery = ''; S.newScope = 'general'; S._focus = 'newq'; break;
+      case 'new-pick': S.newScope = id; break;
+      case 'new-from-filter': S.newOpen = true; S.newScope = S.filter.athlete || 'general'; S._focus = 'newq'; break;
+      case 'head-new': S.active = null; S.newScope = 'general'; S.drawer = false; break;
+      case 'new-start': S.active = null; S.newOpen = false; S.drawer = false; break;
+      case 'menu': S.menu = S.menu === id ? null : id; break;
+      case 'rename': S.renaming = id; S.menu = null; S._focusRename = true; break;
+      case 'rename-ok': { const c = S.convs.find(x => x.id === id); const v = $('#renameInput').value.trim(); if (v) c.title = v; S.renaming = null; break; }
+      case 'rename-cancel': S.renaming = null; break;
+      case 'del': S.confirming = id; S.menu = null; break;
+      case 'del-cancel': S.confirming = null; break;
+      case 'del-ok': S.convs = S.convs.filter(x => x.id !== id); if (S.active === id) S.active = null; S.confirming = null; break;
+      case 'drawer-open': S.drawer = true; break;
+      case 'drawer-close': S.drawer = false; break;
+      case 'chip': break;
+    }
+    render();
+    if (S._focusRename) { const i = $('#renameInput'); if (i) { i.focus(); i.select(); } S._focusRename = false; }
+  });
+  $('#scrim').addEventListener('click', () => { S.drawer = false; render(); });
+  document.addEventListener('input', e => {
+    if (e.target.id === 'newq') { S.newQuery = e.target.value; S._focus = 'newq'; renderHistory(); }
+    if (e.target.id === 'athq') { S.athQuery = e.target.value; S._focus = 'athq'; renderHistory(); }
+    if (e.target.id === 'chat-input') { const b = $('.send'); if (b) b.disabled = !e.target.value.trim(); }
+  });
+  document.addEventListener('keydown', e => {
+    if (e.key === 'Escape') { S.menu = null; S.athOpen = false; S.newOpen = false; S.renaming = null; S.confirming = null; S.drawer = false; render(); }
+    if (e.key === 'Enter' && e.target.id === 'renameInput') { const c = S.convs.find(x => x.id === S.renaming); const v = e.target.value.trim(); if (c && v) c.title = v; S.renaming = null; render(); }
+  });
+
+  /* ───────── Barre d'états ───────── */
+  const STATES = {
+    active:  ['Conversation active', () => {}],
+    newconv: ['Nouvelle conversation', () => { S.newOpen = true; S._focus = 'newq'; }],
+    filter:  ['Filtre athlète', () => { S.athOpen = true; S._focus = 'athq'; }],
+    results: ['Filtré sur Axelle', () => { S.filter = { kind: 'athlete', athlete: 'axelle' }; }],
+    noresult:['Aucun résultat', () => { S.filter = { kind: 'athlete', athlete: 'hugo' }; }],
+    rename:  ['Renommer', () => { S.renaming = 'c3'; }],
+    del:     ['Supprimer', () => { S.confirming = 'c3'; }],
+    first:   ['Première visite', () => { S.convs = []; S.active = null; }],
+  };
+  const bar = $('#states');
+  Object.entries(STATES).forEach(([k, [label]]) => {
+    const b = document.createElement('button'); b.textContent = label; b.dataset.k = k; b.setAttribute('aria-pressed', 'false'); bar.appendChild(b);
+  });
+  bar.addEventListener('click', e => {
+    const b = e.target.closest('button'); if (!b) return;
+    reset(); STATES[b.dataset.k][1]();
+    bar.querySelectorAll('button').forEach(x => x.setAttribute('aria-pressed', String(x === b)));
+    render();
+    if (S.renaming) { const i = $('#renameInput'); if (i) { i.focus(); i.select(); } }
+  });
+  const w = $('#widths');
+  [['Bureau', false], ['Étroit (tiroir)', true]].forEach(([label, narrow], i) => {
+    const b = document.createElement('button'); b.textContent = label; b.setAttribute('aria-pressed', String(i === 0));
+    b.addEventListener('click', () => {
+      $('#frame').classList.toggle('narrow', narrow); S.drawer = false;
+      w.querySelectorAll('button').forEach(x => x.setAttribute('aria-pressed', String(x === b))); render();
+    });
+    w.appendChild(b);
+  });
+
+  reset(); bar.querySelector('button').setAttribute('aria-pressed', 'true'); render();
+})();
+</script>
+</body>
+</html>
