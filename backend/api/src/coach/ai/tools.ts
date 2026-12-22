@@ -1,19 +1,34 @@
-// Coach AI tool registry — 3 coach-only tools.
+// Coach AI tool registry — coach-only tools (analysis, generation, alerts, program list/read/update).
 // NEVER add these to backend/api/src/tools/registry.ts (athlete-facing).
 // All executors use createUserClient(jwt) for RLS-scoped reads (is_coach_of fires automatically).
 import { createHash } from 'node:crypto';
 import { generateText } from 'ai';
 import { AGENT_MODEL } from '../../config/models.js';
 import { createUserClient } from '../clients/db.js';
+import { z } from 'zod';
+import { ProgramWeekSchema } from '@ziko/coach-sdk';
 import { logToolAudit, insertAlerts } from './db.js';
+import { normalizeGeneratedWeeks } from './program-ops.js';
+import {
+  programToolSchemas,
+  listProgramsExecutor,
+  getProgramExecutor,
+  updateProgramExecutor,
+} from './program-tools.js';
 
 // ─── Tool schema types ────────────────────────────────────────────────────────
 
 export interface AIToolParameter {
-  type: 'string' | 'number' | 'integer' | 'boolean';
+  type: 'string' | 'number' | 'integer' | 'boolean' | 'array' | 'object';
   description?: string;
   enum?: string[];
   default?: unknown;
+  /** array: item schema */
+  items?: AIToolParameter;
+  maxItems?: number;
+  /** object: nested properties */
+  properties?: Record<string, AIToolParameter>;
+  required?: string[];
 }
 
 export interface AITool {
@@ -108,6 +123,7 @@ export const coachToolSchemas: AITool[] = [
       required: [],
     },
   },
+  ...programToolSchemas,
 ];
 
 // ─── Tool executors ───────────────────────────────────────────────────────────
@@ -276,10 +292,10 @@ Return this exact JSON structure:
       "week_number": 1,
       "sessions": [
         {
-          "day": "Monday",
-          "name": "Session name",
+          "day_of_week": 1,
+          "session_name": "Session name",
           "exercises": [
-            { "name": "Exercise name", "sets": 3, "reps": "8-10", "rest_seconds": 90 }
+            { "exercise_name": "Exercise name", "sets": 3, "reps": 8, "rest_seconds": 90 }
           ]
         }
       ]
@@ -287,9 +303,9 @@ Return this exact JSON structure:
   ]
 }
 
-Include ${daysPerWeek} sessions per week for all ${durationWeeks} weeks. Use progressive overload (increase sets/reps/weight each week).`;
+day_of_week is an integer from 1 (Monday) to 7 (Sunday); reps is a single integer (put ranges or tempo in an optional "notes" string, max 300 chars).\nInclude ${daysPerWeek} sessions per week for all ${durationWeeks} weeks. Use progressive overload (increase sets/reps/weight each week).`;
 
-  let weeksData: unknown[] = [];
+  let weeksData: unknown[];
   try {
     const { text } = await generateText({
       model: AGENT_MODEL,
@@ -297,24 +313,35 @@ Include ${daysPerWeek} sessions per week for all ${durationWeeks} weeks. Use pro
     });
     const cleaned = text.replace(/```json\n?|\n?```/g, '').trim();
     const parsed = JSON.parse(cleaned);
-    weeksData = parsed.weeks ?? [];
+    weeksData = normalizeGeneratedWeeks(parsed.weeks);
   } catch (err) {
-    console.error('[generate_coaching_program] AI generation failed, using empty weeks_data:', err);
-    weeksData = [];
+    console.error('[generate_coaching_program] AI generation failed:', err);
+    logToolAudit({ coachId, toolName: 'generate_coaching_program', targetClientId: clientId, argsHash, resultStatus: 'error', conversationId: null });
+    throw new Error('La génération du programme a échoué. Réessayez.');
   }
+
+  // Never persist data that violates the strict ProgramWeek schema.
+  const check = z.array(ProgramWeekSchema).min(1).safeParse(weeksData);
+  if (!check.success) {
+    console.error('[generate_coaching_program] invalid weeks_data:', check.error.issues.slice(0, 5));
+    logToolAudit({ coachId, toolName: 'generate_coaching_program', targetClientId: clientId, argsHash, resultStatus: 'error', conversationId: null });
+    throw new Error('Le programme généré est invalide (format inattendu). Rien n\'a été enregistré, réessayez.');
+  }
+  weeksData = check.data;
 
   const programName = `Programme IA — ${goal.replace(/_/g, ' ')}`;
 
   const { data, error } = await db
     .from('ziko_workout_programs')
     .insert({
+      user_id: coachId, // NOT NULL on ziko_workout_programs (same as createProgram/assignProgram)
       name: programName,
       goal,
       created_by_coach_id: coachId,
       assigned_to_user_id: clientId,
       is_template: false,
       weeks_data: weeksData,
-      weeks_count: durationWeeks,
+      weeks_count: check.data.length,
     })
     .select('id, name, weeks_count')
     .single();
@@ -511,6 +538,9 @@ const executors: Record<string, ToolExecutor['execute']> = {
   analyze_client: analyzeClientExecutor,
   generate_coaching_program: generateCoachingProgramExecutor,
   monitor_client_alerts: monitorClientAlertsExecutor,
+  list_programs: listProgramsExecutor,
+  get_program: getProgramExecutor,
+  update_program: updateProgramExecutor,
 };
 
 export function getCoachToolExecutor(name: string): ToolExecutor['execute'] | undefined {
